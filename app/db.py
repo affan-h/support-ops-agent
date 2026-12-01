@@ -139,5 +139,15 @@ def snapshot(conn: sqlite3.Connection, customer_id: str | None = None) -> dict:
         "refunds": [dict(r) for r in conn.execute(f"SELECT * FROM refunds WHERE order_id IN ({marks}) ORDER BY id", ids)],
         "approvals": [dict(r) for r in conn.execute(f"SELECT * FROM approvals WHERE order_id IN ({marks}) ORDER BY id", ids)],
         "tickets": [dict(r) for r in conn.execute(f"SELECT * FROM tickets {where} ORDER BY id", args)],
-        "audit_log": [dict(r) for r in conn.execute(f"SELECT * FROM audit_log {where} ORDER BY id DESC LIMIT 50", args)],
+        "audit_log": [dict(r) for r in conn.execute(
+            f"SELECT a.*, c.name AS customer_name FROM audit_log a JOIN customers c ON c.id = a.customer_id "
+            f"{where.replace('customer_id', 'a.customer_id')} ORDER BY a.id DESC LIMIT 50", args)],
+        "stats": {
+            "actions_done": conn.execute(
+                "SELECT COUNT(*) FROM audit_log WHERE outcome = 'ok' AND tool NOT IN ('list_orders', 'get_order')").fetchone()[0],
+            "blocked": conn.execute("SELECT COUNT(*) FROM audit_log WHERE outcome = 'policy_violation'").fetchone()[0],
+            "pending_approvals": conn.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0],
+            "escalations": conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0],
+            "refunded": conn.execute("SELECT COALESCE(SUM(amount), 0) FROM refunds").fetchone()[0],
+        },
     }
