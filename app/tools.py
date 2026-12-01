@@ -301,5 +301,11 @@ def decide_approval(conn: sqlite3.Connection, approval_id: int, approve: bool) -
             "INSERT INTO refunds (order_id, amount, reason, kind) VALUES (?, ?, ?, 'refund')",
             (row["order_id"], row["amount"], f"Approved by supervisor: {row['reason']}"),
         )
+    customer = conn.execute("SELECT customer_id FROM orders WHERE id = ?", (row["order_id"],)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO audit_log (customer_id, tool, input, outcome, detail) VALUES (?, ?, ?, 'ok', '{}')",
+        (customer, "supervisor_" + ("approved" if approve else "rejected"),
+         json.dumps({"order_id": row["order_id"], "amount": row["amount"]})),
+    )
     conn.commit()
     return {"approval_id": approval_id, "status": "approved" if approve else "rejected"}
