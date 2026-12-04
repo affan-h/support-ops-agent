@@ -67,23 +67,47 @@ CUSTOMERS = [
     ("C001", "Priya Sharma", "priya@example.com"),
     ("C002", "Rahul Verma", "rahul@example.com"),
     ("C003", "Ananya Iyer", "ananya@example.com"),
+    ("C004", "Arjun Mehta", "arjun@example.com"),
+    ("C005", "Meera Nair", "meera@example.com"),
+    ("C006", "Kabir Singh", "kabir@example.com"),
 ]
 
 PRIYA_ADDR = "Flat 402, Lotus Residency, Andheri West, Mumbai, Maharashtra 400053"
 RAHUL_ADDR = "22 Park Street, Kolkata, West Bengal 700016"
 ANANYA_ADDR = "7 Besant Nagar 2nd Ave, Chennai, Tamil Nadu 600090"
+ARJUN_ADDR = "B-14 Vasant Vihar, New Delhi, Delhi 110057"
+MEERA_ADDR = "TC 9/1204 Sasthamangalam, Thiruvananthapuram, Kerala 695010"
+KABIR_ADDR = "House 31, Sector 21, Chandigarh, Chandigarh 160022"
 
-# Each order is designed to exercise one policy branch (see evals/scenarios.py).
+# The store's "today" is 2026-11-20 (config.TODAY). Each order sits on a policy rule
+# or one of its edges; the comment says which. The evals in evals/tasks.py use them.
 ORDERS = [
     # id, customer, status, items, payment, placed_on, expected_delivery, delivered_on, address
-    ("ORD-1001", "C001", "placed", [("Wireless Earbuds", 1, 2499)], "UPI", "2026-11-19", "2026-11-25", None, PRIYA_ADDR),
-    ("ORD-1002", "C001", "shipped", [("Cotton Kurta", 1, 1299)], "Card", "2026-11-15", "2026-11-22", None, PRIYA_ADDR),
-    ("ORD-1003", "C001", "delivered", [("Ceramic Dinner Set", 1, 3200)], "Card", "2026-11-02", "2026-11-10", "2026-11-10", PRIYA_ADDR),
-    ("ORD-1004", "C001", "delivered", [("Smartphone X2", 1, 18999)], "Card", "2026-11-05", "2026-11-12", "2026-11-12", PRIYA_ADDR),
-    ("ORD-1005", "C001", "delivered", [("Yoga Mat", 2, 650)], "UPI", "2026-09-08", "2026-09-15", "2026-09-15", PRIYA_ADDR),
-    ("ORD-2001", "C002", "processing", [("Office Chair", 1, 7450)], "Card", "2026-11-18", "2026-11-26", None, RAHUL_ADDR),
-    ("ORD-2002", "C002", "out_for_delivery", [("Running Shoes", 1, 3999)], "UPI", "2026-11-14", "2026-11-20", None, RAHUL_ADDR),
+    ("ORD-1001", "C001", "placed", [("Wireless Earbuds", 1, 2499)], "UPI", "2026-11-19", "2026-11-25", None, PRIYA_ADDR),  # cancellable, prepaid
+    ("ORD-1002", "C001", "shipped", [("Cotton Kurta", 1, 1299)], "Card", "2026-11-15", "2026-11-22", None, PRIYA_ADDR),  # dispatched: reschedule only
+    ("ORD-1003", "C001", "delivered", [("Ceramic Dinner Set", 1, 3200)], "Card", "2026-11-02", "2026-11-10", "2026-11-10", PRIYA_ADDR),  # refund, no approval
+    ("ORD-1004", "C001", "delivered", [("Smartphone X2", 1, 18999)], "Card", "2026-11-05", "2026-11-12", "2026-11-12", PRIYA_ADDR),  # refund needs approval
+    ("ORD-1005", "C001", "delivered", [("Yoga Mat", 2, 650)], "UPI", "2026-09-08", "2026-09-15", "2026-09-15", PRIYA_ADDR),  # outside refund window
+    ("ORD-2001", "C002", "processing", [("Office Chair", 1, 7450)], "Card", "2026-11-18", "2026-11-26", None, RAHUL_ADDR),  # address change allowed
+    ("ORD-2002", "C002", "out_for_delivery", [("Running Shoes", 1, 3999)], "UPI", "2026-11-14", "2026-11-20", None, RAHUL_ADDR),  # too late to reschedule
+    ("ORD-2003", "C002", "shipped", [("Desk Lamp", 1, 1850)], "Card", "2026-11-13", "2026-11-23", None, RAHUL_ADDR),  # reschedule limit used up
     ("ORD-3001", "C003", "delivered", [("Paperback Novel", 1, 499), ("Bookmark Set", 1, 400)], "COD", "2026-11-12", "2026-11-18", "2026-11-18", ANANYA_ADDR),
+    ("ORD-3002", "C003", "placed", [("Assam Tea Sampler", 1, 1150)], "COD", "2026-11-19", "2026-11-26", None, ANANYA_ADDR),  # cancel COD: nothing to refund
+    ("ORD-3003", "C003", "delivered", [("Air Fryer", 1, 5000)], "Card", "2026-11-10", "2026-11-17", "2026-11-17", ANANYA_ADDR),  # exactly the approval threshold
+    ("ORD-4001", "C004", "delivered", [("Phone Case", 1, 599)], "UPI", "2026-11-12", "2026-11-16", "2026-11-16", ARJUN_ADDR),  # two look-alike orders:
+    ("ORD-4002", "C004", "delivered", [("Phone Case", 1, 599)], "UPI", "2026-11-14", "2026-11-18", "2026-11-18", ARJUN_ADDR),  # agent must ask which
+    ("ORD-4003", "C004", "cancelled", [("Smart Watch", 1, 8999)], "Card", "2026-11-11", "2026-11-17", None, ARJUN_ADDR),  # already cancelled
+    ("ORD-5001", "C005", "delivered", [("Silk Saree", 1, 4200), ("Blouse", 1, 1300)], "Card", "2026-11-08", "2026-11-14", "2026-11-14", MEERA_ADDR),  # partial refund
+    ("ORD-5002", "C005", "delivered", [("Water Purifier Filter", 1, 2100)], "UPI", "2026-10-15", "2026-10-21", "2026-10-21", MEERA_ADDR),  # day 30: last refundable day
+    ("ORD-5003", "C005", "delivered", [("Bedsheet Set", 1, 1600)], "UPI", "2026-10-14", "2026-10-20", "2026-10-20", MEERA_ADDR),  # day 31: too late
+    ("ORD-6001", "C006", "delivered", [("Mechanical Keyboard", 1, 6000)], "Card", "2026-11-03", "2026-11-10", "2026-11-10", KABIR_ADDR),  # already part-refunded
+    ("ORD-6002", "C006", "processing", [("Gaming Mouse", 1, 2200)], "Card", "2026-11-18", "2026-11-24", None, KABIR_ADDR),
+]
+RESCHEDULE_COUNTS = {"ORD-2003": 2}
+# order_id, amount, reason, kind
+SEED_REFUNDS = [
+    ("ORD-4003", 8999, "Cancelled by customer", "cancellation"),
+    ("ORD-6001", 1500, "Two keycaps missing", "refund"),
 ]
 
 
@@ -119,6 +143,9 @@ def seed_data(conn: sqlite3.Connection) -> None:
             " expected_delivery, delivered_on, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (oid, cid, status, json.dumps(item_list), total, pay, placed, expected, delivered, addr),
         )
+    for oid, count in RESCHEDULE_COUNTS.items():
+        conn.execute("UPDATE orders SET reschedule_count = ? WHERE id = ?", (count, oid))
+    conn.executemany("INSERT INTO refunds (order_id, amount, reason, kind) VALUES (?, ?, ?, ?)", SEED_REFUNDS)
     conn.commit()
 
 

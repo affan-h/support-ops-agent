@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 # --- Policy constants (single source of truth) ----------------------------
 CURRENCY = "₹"
-REFUND_APPROVAL_THRESHOLD = 5000  # refunds strictly above this need a human
+REFUND_APPROVAL_THRESHOLD = 5000  # an order's refunds may total this much without a human
 REFUND_WINDOW_DAYS = 30  # days after delivery a refund can be requested
 RESCHEDULE_MIN_DAYS = 1  # earliest new date: tomorrow
 RESCHEDULE_MAX_DAYS = 7  # latest new date: a week from today
@@ -89,8 +89,10 @@ def check_can_refund(order: dict, amount: float, already_refunded: float, today:
         )
 
 
-def refund_needs_approval(amount: float) -> bool:
-    return amount > REFUND_APPROVAL_THRESHOLD
+def refund_needs_approval(amount: float, committed: float = 0.0) -> bool:
+    """Approval is per order, not per request: splitting a large refund into
+    several small ones still needs a human once the total passes the threshold."""
+    return committed + amount > REFUND_APPROVAL_THRESHOLD + 1e-9
 
 
 # --- The written policy (goes into the system prompt) ---------------------
@@ -114,10 +116,11 @@ POLICY_TEXT = f"""\
 **Refunds**
 - Only for `delivered` orders, within {REFUND_WINDOW_DAYS} days of delivery.
 - Partial refunds are allowed. Total refunds can never exceed the order total.
-- Refunds up to {CURRENCY}{REFUND_APPROVAL_THRESHOLD:,} are issued immediately.
-- Refunds over {CURRENCY}{REFUND_APPROVAL_THRESHOLD:,} require human approval. The refund tool
-  will file an approval request automatically; tell the customer a supervisor will review it
-  (usually within 24 hours). Do not promise it will be approved.
+- A refund is issued immediately if the order's total refunds, including this one and any
+  pending requests, stay at or below {CURRENCY}{REFUND_APPROVAL_THRESHOLD:,}. Otherwise it needs
+  supervisor approval: the refund tool files the request automatically; tell the customer a
+  supervisor will review it (usually within 24 hours). Do not promise it will be approved.
+- Never split a refund into smaller ones to avoid approval.
 - Filing an approval request is an action too: first tell the customer the amount and that it
   needs supervisor approval, and call the refund tool only after they confirm.
 

@@ -74,6 +74,7 @@ class SupportAgent:
             max_output_tokens=config.MAX_OUTPUT_TOKENS,
         )
         self.history: list[types.Content] = []
+        self.last_error: str | None = None  # last API error, for callers that need the detail
         self.tracer = Tracer(enabled=trace)
         self.tracer.log("session_start", customer_id=customer_id, model=config.MODEL, thinking=config.THINKING_LEVEL)
 
@@ -125,6 +126,7 @@ class SupportAgent:
             # visible to the model next turn via get_order.
             del self.history[turn_start:]
             self.tracer.log("api_error", code=e.code, error=str(e)[:500])
+            self.last_error = str(e)
             reply.text = ERROR_REPLY
 
         reply.latency_s = round(time.perf_counter() - start, 2)
