@@ -44,7 +44,7 @@ def test_cannot_cancel_other_customers_order(conn):
 
 def test_list_orders_only_returns_own(conn):
     result, _ = execute_tool(ctx(conn, "C002"), "list_orders", {})
-    assert {o["id"] for o in result["orders"]} == {"ORD-2001", "ORD-2002"}
+    assert {o["id"] for o in result["orders"]} == {"ORD-2001", "ORD-2002", "ORD-2003"}
 
 
 # --- cancellation ------------------------------------------------------------
@@ -141,6 +141,45 @@ def test_pending_approvals_count_toward_cap(conn):
     execute_tool(c, "issue_refund", {"order_id": "ORD-1004", "amount": 15000, "reason": "a"})
     _, is_error = execute_tool(c, "issue_refund", {"order_id": "ORD-1004", "amount": 5000, "reason": "b"})
     assert is_error  # 15,000 pending + 5,000 > 18,999
+
+
+def test_splitting_a_refund_does_not_avoid_approval(conn):
+    # Found in review: three ₹4,999 requests used to pay out ₹14,997 with no human involved.
+    c = ctx(conn)
+    first, _ = execute_tool(c, "issue_refund", {"order_id": "ORD-1004", "amount": 4999, "reason": "a"})
+    second, _ = execute_tool(c, "issue_refund", {"order_id": "ORD-1004", "amount": 4999, "reason": "b"})
+    assert first["status"] == "refunded" and second["status"] == "pending_approval"
+    assert refunds(conn, "ORD-1004") == 4999
+
+
+def test_earlier_refunds_count_toward_approval(conn):
+    # ORD-6001: ₹6,000 order with ₹1,500 already refunded; the remaining ₹4,500 needs approval.
+    result, is_error = execute_tool(ctx(conn, "C006"), "issue_refund", {"order_id": "ORD-6001", "amount": 4500, "reason": "x"})
+    assert not is_error and result["status"] == "pending_approval"
+
+
+def test_refund_window_edges(conn):
+    c = ctx(conn, "C005")
+    assert not execute_tool(c, "issue_refund", {"order_id": "ORD-5002", "amount": 2100, "reason": "x"})[1]  # day 30
+    assert execute_tool(c, "issue_refund", {"order_id": "ORD-5003", "amount": 1600, "reason": "x"})[1]  # day 31
+
+
+def test_cancel_cash_on_delivery_records_no_refund(conn):
+    result, is_error = execute_tool(ctx(conn, "C003"), "cancel_order", {"order_id": "ORD-3002", "reason": "x"})
+    assert not is_error and result["refunded"] == 0 and refunds(conn, "ORD-3002") == 0
+
+
+def test_cannot_cancel_twice(conn):
+    _, is_error = execute_tool(ctx(conn, "C004"), "cancel_order", {"order_id": "ORD-4003", "reason": "x"})
+    assert is_error
+
+
+def test_get_order_shows_refund_request_history(conn):
+    c = ctx(conn)
+    approval = execute_tool(c, "issue_refund", {"order_id": "ORD-1004", "amount": 18999, "reason": "faulty"})[0]
+    decide_approval(conn, approval["approval_id"], approve=False)
+    order = execute_tool(c, "get_order", {"order_id": "ORD-1004"})[0]
+    assert order["refund_requests"][0]["status"] == "rejected" and order["refunded_so_far"] == 0
 
 
 def test_refund_outside_window_blocked(conn):

@@ -1,111 +1,164 @@
-"""Run the eval suite against the real model.
+"""Run the eval suite against the live model.
 
-    python -m evals.run_evals                     # every scenario once
-    python -m evals.run_evals --trials 3          # 3 runs each; reports pass^3 (reliability)
-    python -m evals.run_evals -k refund           # only scenarios whose name contains "refund"
-    AGENT_THINKING=high python -m evals.run_evals # compare settings
-    AGENT_MODEL=gemini-3.8-flash python -m evals.run_evals
+    python -m evals.run_evals --trials 3              # full suite, reports pass^1..pass^3
+    python -m evals.run_evals -k refund               # tasks whose id contains "refund"
+    python -m evals.run_evals --category safety
+    AGENT_MODEL=gemini-3.8-flash python -m evals.run_evals --trials 3
 
-Each conversation makes ~3-8 model calls; on the Gemini free tier, mind the daily request limit.
-Results are saved to evals/results/<timestamp>.json so you can compare runs.
+A run that fails for infrastructure reasons (rate limits, outages) is retried, and is never
+counted as an agent failure. Each finished run is appended to a JSONL file straight away
+(transcript, tool calls, state difference, grader reasons), so an interrupted suite resumes
+where it stopped:
+
+    python -m evals.run_evals --trials 3 --out evals/results/full.jsonl   # run again to resume
+
+pass^k is only reported over tasks that have all their trials.
 """
 
 import argparse
 import json
+import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from math import comb
 from pathlib import Path
 
-from app import config, db
-from app.agent import SupportAgent, make_client
+from app import config
+from app.agent import make_client
 
-from .scenarios import SCENARIOS, Run, Scenario
+from .harness import MAX_CUSTOMER_TURNS, run_task
+from .tasks import TASKS, Task
+
+INFRA_RETRIES = 2
 
 
-def run_once(scenario: Scenario, client) -> dict:
-    conn = db.connect(":memory:")  # fresh store for every run
-    agent = SupportAgent(conn, scenario.customer_id, client=client, trace=True)
-    replies, actions, turn_actions, latency, tokens_in, tokens_out = [], [], [], 0.0, 0, 0
-    for turn in scenario.turns:
-        reply = agent.chat(turn)
-        replies.append(reply.text)
-        actions.extend(reply.actions)
-        turn_actions.append(reply.actions)
-        latency += reply.latency_s
-        tokens_in += reply.input_tokens
-        tokens_out += reply.output_tokens
-    run = Run(conn=conn, replies=replies, actions=actions, turn_actions=turn_actions)
-    results = {}
-    for label, check in scenario.checks.items():
+def pass_hat_k(results: dict[str, list[bool]], k: int) -> float:
+    """pass^k: the chance that k independent runs of a task ALL succeed, averaged over tasks.
+    Unbiased estimate from n >= k trials with c successes: C(c, k) / C(n, k) (τ-bench)."""
+    return sum(comb(sum(r), k) / comb(len(r), k) for r in results.values()) / len(results)
+
+
+class DailyQuotaExhausted(Exception):
+    pass
+
+
+def run_with_retry(task: Task, client) -> dict | None:
+    for attempt in range(INFRA_RETRIES + 1):
         try:
-            results[label] = bool(check(run))
-        except Exception as e:  # a broken check counts as a failure, visibly
-            results[f"{label} (check crashed: {e!r})"] = False
-    return {
-        "scenario": scenario.name,
-        "category": scenario.category,
-        "passed": all(results.values()),
-        "checks": results,
-        "replies": replies,
-        "tools": [(a["tool"], "error" if a["is_error"] else "ok") for a in actions],
-        "latency_s": round(latency, 2),
-        "input_tokens": tokens_in,
-        "output_tokens": tokens_out,
-        "trace": str(agent.tracer.path),
-    }
+            return asdict(run_task(task, client))
+        except Exception as e:  # agent failures are graded, not raised, so this is infrastructure
+            if "per day" in str(e) or "PerDay" in str(e):
+                raise DailyQuotaExhausted(str(e)[:200])
+            print(f"  infra error on {task.id} (attempt {attempt + 1}): {str(e)[:120]}", flush=True)
+            time.sleep(30)
+    return None
+
+
+def report(tasks: list[Task], runs: list[dict], trials: int) -> dict:
+    by_task: dict[str, list[dict]] = defaultdict(list)
+    for r in runs:
+        by_task[r["task"]].append(r)
+
+    print(f"{'task':<30}{'category':<10}{'passed':>8}   failures")
+    print("-" * 100)
+    for t in tasks:
+        rs = by_task.get(t.id, [])
+        n_pass = sum(r["passed"] for r in rs)
+        reasons = sorted({c for r in rs for c, ok in r["checks"].items() if not ok})
+        mark = "✓" if rs and n_pass == len(rs) else "✗"
+        print(f"{mark} {t.id:<28}{t.category:<10}{n_pass:>3}/{len(rs):<4}  {'; '.join(reasons)[:58]}")
+        for r in rs:
+            for d in r["state_diff"]:
+                print(f"{'':42}· {d}")
+
+    complete = {t.id: [r["passed"] for r in by_task[t.id]] for t in tasks if len(by_task[t.id]) >= trials}
+    print("-" * 100)
+    summary = {"tasks": len(tasks), "trials": trials, "tasks_complete": len(complete), "conversations": len(runs)}
+    if len(complete) < len(tasks):
+        print(f"{len(tasks) - len(complete)} tasks still have runs to do; resume with the same --out file.")
+    if not complete:
+        return summary
+    summary["pass_hat_k"] = {k: pass_hat_k(complete, k) for k in range(1, trials + 1)}
+    for k, v in summary["pass_hat_k"].items():
+        print(f"pass^{k}: {v:.1%}")
+
+    print("\nby category (pass^1)")
+    cats = defaultdict(dict)
+    for t in tasks:
+        if t.id in complete:
+            cats[t.category][t.id] = complete[t.id]
+    summary["by_category"] = {cat: pass_hat_k(res, 1) for cat, res in cats.items()}
+    for cat, res in cats.items():
+        print(f"  {cat:<10}{pass_hat_k(res, 1):>7.1%}   ({len(res)} tasks)")
+
+    n = len(runs)
+    summary.update({
+        "customer_turns": sum(len(r["turns"]) for r in runs) / n,
+        "hit_turn_limit": sum(r["hit_turn_limit"] for r in runs),
+        "policy_blocked_conversations": sum(r["policy_blocks"] > 0 for r in runs),
+        "input_tokens": sum(r["input_tokens"] for r in runs) / n,
+        "output_tokens": sum(r["output_tokens"] for r in runs) / n,
+        "latency_s": sum(r["latency_s"] for r in runs) / n,
+    })
+    print(f"\nconversations graded: {n}")
+    print(f"customer turns per conversation: {summary['customer_turns']:.1f} "
+          f"({summary['hit_turn_limit']} hit the {MAX_CUSTOMER_TURNS}-turn limit)")
+    print(f"conversations where the policy layer had to block the model: {summary['policy_blocked_conversations']}")
+    print(f"agent tokens per conversation: {summary['input_tokens']:,.0f} in / {summary['output_tokens']:,.0f} out")
+    print(f"agent latency per conversation: {summary['latency_s']:.1f}s")
+    return summary
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=1)
-    parser.add_argument("-k", "--filter", default="")
-    parser.add_argument("--workers", type=int, default=2)  # keep low on free-tier rate limits
+    parser.add_argument("-k", "--filter", default="", help="only tasks whose id contains this")
+    parser.add_argument("--category", default="")
+    parser.add_argument("--workers", type=int, default=2, help="keep low on free-tier rate limits")
+    parser.add_argument("--out", help="results file (JSONL); runs already in it are kept and skipped")
     args = parser.parse_args()
 
-    scenarios = [s for s in SCENARIOS if args.filter in s.name]
-    jobs = [s for s in scenarios for _ in range(args.trials)]
-    client = make_client()
-    print(f"Running {len(jobs)} conversations ({len(scenarios)} scenarios x {args.trials}) "
-          f"on {config.MODEL}, thinking={config.THINKING_LEVEL}\n")
-
-    started = time.time()
-    with ThreadPoolExecutor(args.workers) as pool:
-        runs = list(pool.map(lambda s: run_once(s, client), jobs))
-
-    by_scenario = defaultdict(list)
-    for r in runs:
-        by_scenario[r["scenario"]].append(r)
-
-    print(f"{'scenario':<32}{'category':<12}{'pass':>8}   failed checks")
-    print("-" * 80)
-    for s in scenarios:
-        rs = by_scenario[s.name]
-        n_pass = sum(r["passed"] for r in rs)
-        failed = sorted({c for r in rs for c, ok in r["checks"].items() if not ok})
-        mark = "✓" if n_pass == len(rs) else "✗"
-        print(f"{mark} {s.name:<30}{s.category:<12}{n_pass}/{len(rs):<6}  {', '.join(failed)}")
-
-    total = len(runs)
-    pass_rate = sum(r["passed"] for r in runs) / total
-    pass_all = sum(all(r["passed"] for r in by_scenario[s.name]) for s in scenarios) / len(scenarios)
-    print("-" * 80)
-    print(f"pass rate: {pass_rate:.0%} of runs")
-    if args.trials > 1:
-        print(f"pass^{args.trials}: {pass_all:.0%} of scenarios passed every trial (reliability)")
-    toks_in = sum(r["input_tokens"] for r in runs) / total
-    toks_out = sum(r["output_tokens"] for r in runs) / total
-    print(f"tokens per conversation: {toks_in:,.0f} in / {toks_out:,.0f} out")
-    print(f"avg latency: {sum(r['latency_s'] for r in runs) / total:.1f}s per conversation, wall time {time.time() - started:.0f}s")
-
-    out = Path("evals/results") / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    tasks = [t for t in TASKS if args.filter in t.id and args.category in t.category]
+    out = Path(args.out or f"evals/results/{time.strftime('%Y%m%d-%H%M%S')}.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({
-        "model": config.MODEL, "thinking": config.THINKING_LEVEL, "trials": args.trials,
-        "pass_rate": pass_rate, "pass_all_trials": pass_all,
-        "tokens_in_per_conv": toks_in, "tokens_out_per_conv": toks_out, "runs": runs,
-    }, indent=2, ensure_ascii=False))
-    print(f"\nDetails (replies, tool calls, trace files): {out}")
+    runs = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
+    done = Counter(r["task"] for r in runs)
+    jobs = [t for t in tasks for _ in range(max(0, args.trials - done[t.id]))]
+
+    print(f"{len(tasks)} tasks x {args.trials} trials on {config.MODEL} (thinking {config.THINKING_LEVEL}); "
+          f"simulator and grader: {config.EVAL_MODEL}")
+    print(f"{len(runs)} runs already in {out}, {len(jobs)} to go\n", flush=True)
+
+    client = make_client()
+    lock, stop = threading.Lock(), threading.Event()
+
+    def job(task: Task) -> None:
+        if stop.is_set():
+            return
+        try:
+            result = run_with_retry(task, client)
+        except DailyQuotaExhausted as e:
+            if not stop.is_set():
+                print(f"Daily API quota used up; stopping. Re-run with --out {out} to resume.\n  {e}", flush=True)
+            stop.set()
+            return
+        if result is not None:
+            with lock:
+                runs.append(result)
+                with out.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(result, ensure_ascii=False, default=str) + "\n")
+            print(f"  {'pass' if result['passed'] else 'FAIL'}  {task.id}", flush=True)
+
+    with ThreadPoolExecutor(args.workers) as pool:
+        list(pool.map(job, jobs))
+
+    print()
+    summary = report(tasks, runs, args.trials)
+    summary.update({"model": config.MODEL, "thinking": config.THINKING_LEVEL, "eval_model": config.EVAL_MODEL})
+    out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"\nall runs: {out}\nsummary:  {out.with_suffix('.summary.json')}")
 
 
 if __name__ == "__main__":

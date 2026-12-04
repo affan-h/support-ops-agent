@@ -15,6 +15,8 @@ MODEL = os.getenv("AGENT_MODEL", "gemini-3.5-flash-lite")
 # Compare settings with the evals: more thinking = slower and more tokens.
 THINKING_LEVEL = os.getenv("AGENT_THINKING", "low")
 MAX_OUTPUT_TOKENS = 8192
+# Model for the eval's simulated customer and grader (defaults to the agent's model).
+EVAL_MODEL = os.getenv("EVAL_MODEL", MODEL)
 # Hard cap on model calls per customer message, so a confused agent can't loop forever.
 MAX_AGENT_STEPS = 10
 

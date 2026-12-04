@@ -13,12 +13,13 @@ from pydantic import BaseModel
 
 from . import config, db
 from .agent import SupportAgent
-from .tools import ToolError, decide_approval
+from .tools import ToolError, decide_approval, write_lock
 
 app = FastAPI(title="Resolve")
 conn = db.connect(config.DB_PATH)
-lock = threading.Lock()  # one SQLite connection, so serialize writes (fine for a demo)
-sessions: dict[str, SupportAgent] = {}
+# Conversations run in parallel. Each session has its own lock so one conversation can't
+# take two turns at once; database writes are serialized inside the tool layer.
+sessions: dict[str, tuple[SupportAgent, threading.Lock]] = {}
 
 
 class StartSession(BaseModel):
@@ -47,7 +48,7 @@ def start_session(body: StartSession):
     except ValueError as e:
         raise HTTPException(404, str(e))
     sid = uuid.uuid4().hex
-    sessions[sid] = agent
+    sessions[sid] = (agent, threading.Lock())
     return {"session_id": sid}
 
 
@@ -58,11 +59,13 @@ def info():
 
 @app.post("/api/chat")
 def chat(body: ChatIn):
-    agent = sessions.get(body.session_id)
-    if agent is None:
+    if body.session_id not in sessions:
         raise HTTPException(404, "Session not found; start a new one.")
-    with lock:
-        reply = agent.chat(body.message)
+    if not body.message.strip():
+        raise HTTPException(400, "Message is empty.")
+    agent, turn_lock = sessions[body.session_id]
+    with turn_lock:
+        reply = agent.chat(body.message[:2000])
     return {
         "reply": reply.text,
         "actions": reply.actions,
@@ -84,16 +87,15 @@ def state(customer_id: str | None = None):
 def decide(approval_id: int, decision: str):
     if decision not in ("approve", "reject"):
         raise HTTPException(400, "decision must be approve or reject")
-    with lock:
-        try:
-            return decide_approval(conn, approval_id, decision == "approve")
-        except ToolError as e:
-            raise HTTPException(409, str(e))
+    try:
+        return decide_approval(conn, approval_id, decision == "approve")
+    except ToolError as e:
+        raise HTTPException(409, str(e))
 
 
 @app.post("/api/reset")
 def reset():
-    with lock:
+    with write_lock:
         db.reset(conn)
-        sessions.clear()
+    sessions.clear()
     return {"ok": True}

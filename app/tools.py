@@ -14,6 +14,7 @@ Design rules worth noticing:
 import json
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import date
 
@@ -176,6 +177,11 @@ def get_order(ctx: ToolContext, order_id: str) -> dict:
     order.pop("customer_id")
     order["refunded_so_far"] = _refunded_so_far(ctx, order["id"])
     order["refund_pending_approval"] = _pending_approval_total(ctx, order["id"])
+    # Past approval requests with their outcome, so the agent can answer "what happened to my refund?"
+    order["refund_requests"] = [
+        dict(r) for r in ctx.conn.execute(
+            "SELECT amount, status, created_at FROM approvals WHERE order_id = ? ORDER BY id", (order["id"],))
+    ]
     return order
 
 
@@ -229,7 +235,7 @@ def issue_refund(ctx: ToolContext, order_id: str, amount: float, reason: str) ->
     committed = _refunded_so_far(ctx, order["id"]) + _pending_approval_total(ctx, order["id"])
     policy.check_can_refund(order, amount, committed, ctx.today)
 
-    if policy.refund_needs_approval(amount):
+    if policy.refund_needs_approval(amount, committed):
         cur = ctx.conn.execute(
             "INSERT INTO approvals (order_id, amount, reason) VALUES (?, ?, ?)", (order["id"], amount, reason)
         )
@@ -238,8 +244,8 @@ def issue_refund(ctx: ToolContext, order_id: str, amount: float, reason: str) ->
             "ok": True,
             "status": "pending_approval",
             "approval_id": cur.lastrowid,
-            "message": f"Refunds over {policy.CURRENCY}{policy.REFUND_APPROVAL_THRESHOLD:,} need supervisor "
-            "approval. The request has been filed; NO money has been refunded yet.",
+            "message": f"Refunds totalling over {policy.CURRENCY}{policy.REFUND_APPROVAL_THRESHOLD:,} per order "
+            "need supervisor approval. The request has been filed; NO money has been refunded yet.",
         }
 
     ctx.conn.execute(
@@ -268,8 +274,18 @@ IMPLEMENTATIONS = {
 }
 
 
+# Tool calls are short, but each one is a read-check-write sequence (e.g. "refunded so far"
+# then "insert refund"), so they run one at a time to keep those checks valid.
+write_lock = threading.Lock()
+
+
 def execute_tool(ctx: ToolContext, name: str, tool_input: dict) -> tuple[dict, bool]:
     """Run one tool call. Returns (result, is_error). Never raises."""
+    with write_lock:
+        return _execute(ctx, name, tool_input)
+
+
+def _execute(ctx: ToolContext, name: str, tool_input: dict) -> tuple[dict, bool]:
     fn = IMPLEMENTATIONS.get(name)
     try:
         if fn is None:
@@ -292,6 +308,11 @@ def execute_tool(ctx: ToolContext, name: str, tool_input: dict) -> tuple[dict, b
 
 # --- Supervisor actions (humans only; NOT exposed to the model) ----------------
 def decide_approval(conn: sqlite3.Connection, approval_id: int, approve: bool) -> dict:
+    with write_lock:
+        return _decide(conn, approval_id, approve)
+
+
+def _decide(conn: sqlite3.Connection, approval_id: int, approve: bool) -> dict:
     row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
     if row is None or row["status"] != "pending":
         raise ToolError(f"Approval {approval_id} is not pending.")
