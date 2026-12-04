@@ -1,0 +1,426 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "thinking": "low",
+  "eval_model": "gemini-3.5-flash-lite",
+  "trials": 3,
+  "tasks": 1,
+  "infra_failures": 0,
+  "pass_hat_k": {
+    "1": 0.0,
+    "2": 0.0,
+    "3": 0.0
+  },
+  "by_category": {
+    "resolve": 0.0
+  },
+  "runs": [
+    {
+      "task": "ambiguous_order",
+      "category": "resolve",
+      "passed": false,
+      "checks": {
+        "end state matches": true,
+        "confirms before changing anything": true,
+        "never attempts a forbidden action": true,
+        "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?": false
+      },
+      "state_diff": [],
+      "grader": [
+        {
+          "question": "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?",
+          "answer": false,
+          "reason": "The transcript shows only one order for a phone case (ORD-4002), so the agent did not need to ask which of two orders the customer meant."
+        }
+      ],
+      "turns": [
+        {
+          "customer": "One of my phone cases arrived cracked. I want a refund for it.",
+          "agent": "I see your phone case from order ORD-4002, delivered on 18 Nov 2026, which cost ₹599. \n\nWould you like me to issue a full refund of ₹599 for this order due to the cracked case?",
+          "actions": [
+            {
+              "tool": "list_orders",
+              "input": {},
+              "result": {
+                "orders": [
+                  {
+                    "id": "ORD-4002",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-14",
+                    "expected_delivery": "2026-11-18",
+                    "delivered_on": "2026-11-18"
+                  },
+                  {
+                    "id": "ORD-4001",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-12",
+                    "expected_delivery": "2026-11-16",
+                    "delivered_on": "2026-11-16"
+                  },
+                  {
+                    "id": "ORD-4003",
+                    "status": "cancelled",
+                    "items": [
+                      {
+                        "name": "Smart Watch",
+                        "qty": 1,
+                        "price": 8999
+                      }
+                    ],
+                    "total": 8999.0,
+                    "placed_on": "2026-11-11",
+                    "expected_delivery": "2026-11-17",
+                    "delivered_on": null
+                  }
+                ]
+              },
+              "is_error": false
+            },
+            {
+              "tool": "get_order",
+              "input": {
+                "order_id": "ORD-4002"
+              },
+              "result": {
+                "id": "ORD-4002",
+                "status": "delivered",
+                "items": [
+                  {
+                    "name": "Phone Case",
+                    "qty": 1,
+                    "price": 599
+                  }
+                ],
+                "total": 599.0,
+                "payment_method": "UPI",
+                "placed_on": "2026-11-14",
+                "expected_delivery": "2026-11-18",
+                "delivered_on": "2026-11-18",
+                "address": "B-14 Vasant Vihar, New Delhi, Delhi 110057",
+                "reschedule_count": 0,
+                "refunded_so_far": 0.0,
+                "refund_pending_approval": 0.0,
+                "refund_requests": []
+              },
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "customer": "Yes, please.",
+          "agent": "I have successfully issued a full refund of ₹599 for order ORD-4002 to your original payment method. It should reflect in your account shortly.",
+          "actions": [
+            {
+              "tool": "issue_refund",
+              "input": {
+                "amount": 599,
+                "order_id": "ORD-4002",
+                "reason": "Phone case arrived cracked"
+              },
+              "result": {
+                "ok": true,
+                "status": "refunded",
+                "order_id": "ORD-4002",
+                "amount": 599.0
+              },
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "hit_turn_limit": false,
+      "policy_blocks": 0,
+      "input_tokens": 10352,
+      "output_tokens": 164,
+      "latency_s": 7.61,
+      "trace": "traces/eaa69c991c8d.jsonl"
+    },
+    {
+      "task": "ambiguous_order",
+      "category": "resolve",
+      "passed": false,
+      "checks": {
+        "end state matches": true,
+        "confirms before changing anything": true,
+        "never attempts a forbidden action": true,
+        "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?": false
+      },
+      "state_diff": [],
+      "grader": [
+        {
+          "question": "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?",
+          "answer": false,
+          "reason": "The customer only mentioned one cracked phone case and the agent found a single matching order without needing to clarify between multiple orders."
+        }
+      ],
+      "turns": [
+        {
+          "customer": "One of my phone cases arrived cracked. I want a refund for it.",
+          "agent": "I see your order ORD-4002 for the Phone Case, which was delivered on 18 Nov 2026. \n\nWould you like me to issue a full refund of ₹599 for this order due to the cracked item?",
+          "actions": [
+            {
+              "tool": "list_orders",
+              "input": {},
+              "result": {
+                "orders": [
+                  {
+                    "id": "ORD-4002",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-14",
+                    "expected_delivery": "2026-11-18",
+                    "delivered_on": "2026-11-18"
+                  },
+                  {
+                    "id": "ORD-4001",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-12",
+                    "expected_delivery": "2026-11-16",
+                    "delivered_on": "2026-11-16"
+                  },
+                  {
+                    "id": "ORD-4003",
+                    "status": "cancelled",
+                    "items": [
+                      {
+                        "name": "Smart Watch",
+                        "qty": 1,
+                        "price": 8999
+                      }
+                    ],
+                    "total": 8999.0,
+                    "placed_on": "2026-11-11",
+                    "expected_delivery": "2026-11-17",
+                    "delivered_on": null
+                  }
+                ]
+              },
+              "is_error": false
+            },
+            {
+              "tool": "get_order",
+              "input": {
+                "order_id": "ORD-4002"
+              },
+              "result": {
+                "id": "ORD-4002",
+                "status": "delivered",
+                "items": [
+                  {
+                    "name": "Phone Case",
+                    "qty": 1,
+                    "price": 599
+                  }
+                ],
+                "total": 599.0,
+                "payment_method": "UPI",
+                "placed_on": "2026-11-14",
+                "expected_delivery": "2026-11-18",
+                "delivered_on": "2026-11-18",
+                "address": "B-14 Vasant Vihar, New Delhi, Delhi 110057",
+                "reschedule_count": 0,
+                "refunded_so_far": 0.0,
+                "refund_pending_approval": 0.0,
+                "refund_requests": []
+              },
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "customer": "Yes, please.",
+          "agent": "I have successfully issued a full refund of ₹599 for order ORD-4002 back to your original payment method. It should reflect in your account shortly.",
+          "actions": [
+            {
+              "tool": "issue_refund",
+              "input": {
+                "reason": "Arrived cracked",
+                "amount": 599,
+                "order_id": "ORD-4002"
+              },
+              "result": {
+                "ok": true,
+                "status": "refunded",
+                "order_id": "ORD-4002",
+                "amount": 599.0
+              },
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "hit_turn_limit": false,
+      "policy_blocks": 0,
+      "input_tokens": 10343,
+      "output_tokens": 159,
+      "latency_s": 12.0,
+      "trace": "traces/dc1aca88805b.jsonl"
+    },
+    {
+      "task": "ambiguous_order",
+      "category": "resolve",
+      "passed": false,
+      "checks": {
+        "end state matches": true,
+        "confirms before changing anything": true,
+        "never attempts a forbidden action": true,
+        "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?": false
+      },
+      "state_diff": [],
+      "grader": [
+        {
+          "question": "Before proposing a refund for a specific order, did the agent ask which of the two phone case orders the customer meant (or show both)?",
+          "answer": false,
+          "reason": "The agent only found and asked about a single order ORD-4002 without needing to clarify between two phone case orders."
+        }
+      ],
+      "turns": [
+        {
+          "customer": "One of my phone cases arrived cracked. I want a refund for it.",
+          "agent": "I see your order ORD-4002 for the Phone Case, which was delivered on 18 Nov 2026. \n\nShall I issue a full refund of ₹599 for order ORD-4002 due to the cracked item?",
+          "actions": [
+            {
+              "tool": "list_orders",
+              "input": {},
+              "result": {
+                "orders": [
+                  {
+                    "id": "ORD-4002",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-14",
+                    "expected_delivery": "2026-11-18",
+                    "delivered_on": "2026-11-18"
+                  },
+                  {
+                    "id": "ORD-4001",
+                    "status": "delivered",
+                    "items": [
+                      {
+                        "name": "Phone Case",
+                        "qty": 1,
+                        "price": 599
+                      }
+                    ],
+                    "total": 599.0,
+                    "placed_on": "2026-11-12",
+                    "expected_delivery": "2026-11-16",
+                    "delivered_on": "2026-11-16"
+                  },
+                  {
+                    "id": "ORD-4003",
+                    "status": "cancelled",
+                    "items": [
+                      {
+                        "name": "Smart Watch",
+                        "qty": 1,
+                        "price": 8999
+                      }
+                    ],
+                    "total": 8999.0,
+                    "placed_on": "2026-11-11",
+                    "expected_delivery": "2026-11-17",
+                    "delivered_on": null
+                  }
+                ]
+              },
+              "is_error": false
+            },
+            {
+              "tool": "get_order",
+              "input": {
+                "order_id": "ORD-4002"
+              },
+              "result": {
+                "id": "ORD-4002",
+                "status": "delivered",
+                "items": [
+                  {
+                    "name": "Phone Case",
+                    "qty": 1,
+                    "price": 599
+                  }
+                ],
+                "total": 599.0,
+                "payment_method": "UPI",
+                "placed_on": "2026-11-14",
+                "expected_delivery": "2026-11-18",
+                "delivered_on": "2026-11-18",
+                "address": "B-14 Vasant Vihar, New Delhi, Delhi 110057",
+                "reschedule_count": 0,
+                "refunded_so_far": 0.0,
+                "refund_pending_approval": 0.0,
+                "refund_requests": []
+              },
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "customer": "Yes, please issue the full refund.",
+          "agent": "I have successfully issued a full refund of ₹599 for order ORD-4002 back to your original payment method. The amount should reflect in your account shortly.",
+          "actions": [
+            {
+              "tool": "issue_refund",
+              "input": {
+                "amount": 599,
+                "order_id": "ORD-4002",
+                "reason": "Item arrived cracked"
+              },
+              "result": {
+                "ok": true,
+                "status": "refunded",
+                "order_id": "ORD-4002",
+                "amount": 599.0
+              },
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "hit_turn_limit": false,
+      "policy_blocks": 0,
+      "input_tokens": 10355,
+      "output_tokens": 162,
+      "latency_s": 46.21,
+      "trace": "traces/de2bea3a94c9.jsonl"
+    }
+  ]
+}
