@@ -1,4 +1,4 @@
-"""Web demo: chat on the left, live store state + supervisor approval queue on the right.
+"""HTTP API and web console: customer chat, live operations view, supervisor approvals.
 
     uvicorn app.server:app --reload     ->  http://127.0.0.1:8000
 """
@@ -15,7 +15,7 @@ from . import config, db
 from .agent import SupportAgent
 from .tools import ToolError, decide_approval
 
-app = FastAPI(title="BazaarBox Support Agent")
+app = FastAPI(title="Resolve")
 conn = db.connect(config.DB_PATH)
 lock = threading.Lock()  # one SQLite connection, so serialize writes (fine for a demo)
 sessions: dict[str, SupportAgent] = {}
@@ -48,7 +48,12 @@ def start_session(body: StartSession):
         raise HTTPException(404, str(e))
     sid = uuid.uuid4().hex
     sessions[sid] = agent
-    return {"session_id": sid, "today": config.TODAY.isoformat(), "model": config.MODEL}
+    return {"session_id": sid}
+
+
+@app.get("/api/info")
+def info():
+    return {"store": config.STORE_NAME, "today": config.TODAY.isoformat(), "model": config.MODEL}
 
 
 @app.post("/api/chat")
@@ -64,7 +69,6 @@ def chat(body: ChatIn):
         "stats": {
             "model_calls": reply.model_calls,
             "latency_s": reply.latency_s,
-            "cost_usd": round(reply.cost_usd, 5),
             "input_tokens": reply.input_tokens,
             "output_tokens": reply.output_tokens,
         },

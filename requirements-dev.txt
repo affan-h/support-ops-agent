@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8.0
+# demo recording (scripts/record_demo.py)
+playwright>=1.65
+imageio-ffmpeg>=0.8

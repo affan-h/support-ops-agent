@@ -3,112 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BazaarBox Support Desk</title>
+<title>Resolve</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f4f5f7; --panel: #fff; --text: #16181d; --muted: #6b7280; --line: #e5e7eb;
-    --brand: #4f46e5; --brand-soft: #eef2ff; --ok: #059669; --ok-soft: #ecfdf5;
-    --bad: #dc2626; --bad-soft: #fef2f2; --warn: #d97706; --warn-soft: #fffbeb;
+    --bg: #fafafa; --surface: #fff; --subtle: #f4f4f5; --line: #e4e4e7; --line-strong: #d4d4d8;
+    --text: #18181b; --muted: #71717a; --faint: #a1a1aa;
+    --accent: #18181b;
+    --green: #15803d; --green-bg: #f0fdf4; --red: #b91c1c; --red-bg: #fef2f2; --amber: #b45309; --amber-bg: #fffbeb;
+    --radius: 10px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 Inter, system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; }
-  header h1 { font-size: 16px; margin: 0; }
-  header .sub { color: var(--muted); font-size: 13px; margin-right: auto; }
-  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; }
-  button:hover { border-color: #cbd5e1; }
-  main { display: grid; grid-template-columns: 420px 1fr; gap: 20px; padding: 20px 24px; height: calc(100vh - 59px); }
-  @media (max-width: 960px) { main { grid-template-columns: 1fr; height: auto; } }
-  .col-title { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
 
-  /* customer side */
-  .customer { display: flex; flex-direction: column; min-height: 0; }
-  .chat { flex: 1; min-height: 420px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  .chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; }
-  .chat-head b { display: block; font-size: 14px; }
-  .chat-head small { color: var(--ok); }
-  .chat-head select { margin-left: auto; font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); }
-  #log { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 8px; }
-  .msg { max-width: 82%; padding: 9px 13px; border-radius: 16px; white-space: pre-wrap; }
-  .msg.you { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
-  .msg.bot { align-self: flex-start; background: #f1f2f4; border-bottom-left-radius: 4px; }
-  .typing { align-self: flex-start; color: var(--muted); font-size: 13px; padding: 4px 6px; }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 10px; }
-  .chips button { font-size: 12px; padding: 4px 10px; border-radius: 99px; color: var(--muted); }
-  form { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
-  form input { flex: 1; font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; outline: none; }
-  form input:focus { border-color: var(--brand); }
-  form button { background: var(--brand); color: #fff; border: 0; padding: 0 16px; }
-  .orders { margin-top: 14px; padding: 10px 14px; max-height: 190px; overflow-y: auto; flex: none; }
-  .order { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .order:last-child { border: 0; }
-  .order small { color: var(--muted); display: block; }
+  /* top bar */
+  .topbar { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+  .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; }
+  .mark::after { content: ""; width: 8px; height: 8px; border: 2px solid #fff; border-radius: 50%; }
+  .crumb { color: var(--faint); }
+  .workspace { color: var(--muted); font-weight: 500; }
+  .meta { margin-left: auto; display: flex; align-items: center; gap: 18px; color: var(--muted); font-size: 13px; }
+  .meta b { color: var(--text); font-weight: 500; }
+  .btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; font-weight: 500; }
+  .btn:hover { background: var(--subtle); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #3f3f46; }
+  .btn:disabled { opacity: .5; cursor: default; }
 
-  /* ops side */
+  /* layout */
+  main { display: grid; grid-template-columns: minmax(380px, 460px) 1fr; gap: 20px; padding: 20px 24px; height: calc(100vh - 56px); }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .panel-head { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .panel-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .panel-head .hint { margin-left: auto; color: var(--faint); font-size: 12px; }
+  .count { font-size: 12px; color: var(--muted); background: var(--subtle); border-radius: 99px; padding: 0 7px; }
+
+  /* conversation */
+  .convo { display: flex; flex-direction: column; min-height: 0; }
+  .convo .panel-head select { margin-left: auto; height: 30px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 8px; background: var(--surface); font-size: 13px; }
+  .convo .panel-head label { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .convo .panel-head label + select { margin-left: 0; }
+  #log { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 86%; white-space: pre-wrap; }
+  .msg .body { padding: 9px 13px; border-radius: 12px; }
+  .msg.customer { align-self: flex-end; }
+  .msg.customer .body { background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agent { align-self: flex-start; }
+  .msg.agent .body { background: var(--subtle); border-bottom-left-radius: 4px; }
+  .who { font-size: 11px; color: var(--faint); margin: 0 2px 4px; }
+  .msg.customer .who { text-align: right; }
+  .steps { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; white-space: normal; }
+  .step { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; font-size: 12px; border-top: 1px solid var(--line); }
+  .step:first-child { border-top: 0; }
+  .step .what { color: var(--text); }
+  .step.read .what { color: var(--muted); }
+  .step .why { display: block; color: var(--muted); }
+  .badge { margin-left: auto; flex: none; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; }
+  .badge.done { color: var(--green); background: var(--green-bg); }
+  .badge.blocked { color: var(--red); background: var(--red-bg); }
+  .badge.pending { color: var(--amber); background: var(--amber-bg); }
+  .badge.neutral { color: var(--muted); background: var(--subtle); }
+  .working { align-self: flex-start; display: flex; gap: 4px; padding: 12px 14px; background: var(--subtle); border-radius: 12px; }
+  .working i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); animation: pulse 1.2s infinite; }
+  .working i:nth-child(2) { animation-delay: .15s; } .working i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+  .error { align-self: flex-start; color: var(--red); font-size: 13px; }
+  #suggest { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
+  #suggest button { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 4px 11px; font-size: 12px; color: var(--muted); }
+  #suggest button:hover { color: var(--text); border-color: var(--line-strong); }
+  .composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .composer input { flex: 1; height: 38px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; outline: none; background: var(--surface); }
+  .composer input:focus { border-color: var(--text); }
+  .composer .btn { height: 38px; padding: 0 16px; }
+  details.orders { border-top: 1px solid var(--line); }
+  details.orders summary { cursor: pointer; list-style: none; padding: 10px 16px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; }
+  details.orders summary::-webkit-details-marker { display: none; }
+  details.orders summary::after { content: "Show"; margin-left: auto; }
+  details.orders[open] summary::after { content: "Hide"; }
+  details.orders .table-wrap { max-height: 200px; overflow-y: auto; padding: 0 8px 8px; }
+
+  /* operations */
   .ops { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; }
-  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
-  @media (max-width: 1200px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
-  .kpi { padding: 12px 14px; }
-  .kpi b { display: block; font-size: 22px; }
-  .kpi span { color: var(--muted); font-size: 12px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 1200px) { .grid2 { grid-template-columns: 1fr; } }
-  .card h3 { font-size: 14px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
-  .card h3 small { color: var(--muted); font-weight: 400; }
-  .list { max-height: 360px; overflow-y: auto; }
-  .row { padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .row:last-child { border: 0; }
-  .row .top { display: flex; align-items: center; gap: 8px; }
-  .row .detail { color: var(--muted); margin-top: 2px; }
-  .empty { color: var(--muted); padding: 18px 14px; font-size: 13px; }
-  .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
-  .tag.ok { background: var(--ok-soft); color: var(--ok); }
-  .tag.bad { background: var(--bad-soft); color: var(--bad); }
-  .tag.warn { background: var(--warn-soft); color: var(--warn); }
-  .tag.info { background: var(--brand-soft); color: var(--brand); }
-  .approval { display: flex; align-items: center; gap: 10px; }
-  .approval .amt { font-size: 16px; font-weight: 700; margin-left: auto; }
-  .btn-ok { background: var(--ok); color: #fff; border-color: var(--ok); }
-  .btn-bad { color: var(--bad); }
-  .flash { animation: flash 1.5s ease-out; }
-  @keyframes flash { from { background: #fef9c3; } to { background: transparent; } }
+  .metrics { display: grid; grid-template-columns: repeat(5, 1fr); }
+  .metric { padding: 14px 16px; border-left: 1px solid var(--line); }
+  .metric:first-child { border-left: 0; }
+  .metric .label { font-size: 12px; color: var(--muted); }
+  .metric .value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .list { max-height: 280px; overflow-y: auto; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .item:first-child { border-top: 0; }
+  .item .main { min-width: 0; flex: 1; }
+  .item .title { font-weight: 500; }
+  .item .sub { color: var(--muted); font-size: 13px; }
+  .item .amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .item .actions { display: flex; gap: 6px; }
+  .empty { padding: 22px 16px; color: var(--faint); font-size: 13px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+  td { padding: 9px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.time { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .orders table th, .orders table td { padding: 6px 8px; }
+  .activity .list { max-height: none; }
+
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    .convo { height: 640px; }
+    .two { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(3, 1fr); }
+    .meta .hide-sm { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="logo">B</div>
-  <h1>BazaarBox Support Desk</h1>
-  <span class="sub">AI agent resolves requests · policy enforced in code · humans approve big refunds</span>
-  <button id="reset" title="Restore demo data">Reset demo</button>
+<header class="topbar">
+  <div class="brand"><span class="mark"></span>Resolve</div>
+  <span class="crumb">/</span>
+  <span class="workspace" id="store">Store</span>
+  <div class="meta">
+    <span class="hide-sm">Model <b id="model">–</b></span>
+    <span class="hide-sm">Store date <b id="today">–</b></span>
+    <button class="btn" id="reset">Reset data</button>
+  </div>
 </header>
 
 <main>
-  <section class="customer">
-    <p class="col-title">Customer view</p>
-    <div class="card chat">
-      <div class="chat-head">
-        <div class="avatar">A</div>
-        <div><b>Aria · BazaarBox support</b><small>● AI agent, online</small></div>
-        <select id="customer" aria-label="Customer"></select>
-      </div>
-      <div id="log"></div>
-      <div class="chips" id="chips"></div>
-      <form id="form"><input id="input" autocomplete="off" placeholder="Message Aria…"><button>Send</button></form>
+  <section class="panel convo">
+    <div class="panel-head">
+      <h2>Customer chat</h2>
+      <label for="customer">Signed in as</label>
+      <select id="customer"></select>
     </div>
-    <div class="card orders"><p class="col-title" style="margin:2px 0 4px">Your orders</p><div id="orders"></div></div>
+    <div id="log"></div>
+    <div id="suggest"></div>
+    <form class="composer" id="form">
+      <input id="input" autocomplete="off" placeholder="Write a message…">
+      <button class="btn primary" id="send">Send</button>
+    </form>
+    <details class="orders" id="orders-box">
+      <summary>Orders <span class="count" id="order-count">0</span></summary>
+      <div class="table-wrap"><table><thead><tr><th>Order</th><th>Item</th><th>Status</th><th class="num">Total</th></tr></thead><tbody id="orders"></tbody></table></div>
+    </details>
   </section>
 
   <section class="ops">
-    <p class="col-title" style="margin-bottom:-8px">Operations console</p>
-    <div class="kpis" id="kpis"></div>
-    <div class="grid2">
-      <div class="card"><h3>Refunds awaiting approval <small>over ₹5,000</small></h3><div class="list" id="approvals"></div></div>
-      <div class="card"><h3>Escalated to humans</h3><div class="list" id="tickets"></div></div>
+    <div class="panel metrics" id="metrics"></div>
+    <div class="two">
+      <div class="panel">
+        <div class="panel-head"><h2>Approval queue</h2><span class="count" id="approval-count">0</span><span class="hint">Refunds over ₹5,000</span></div>
+        <div class="list" id="approvals"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Escalations</h2><span class="count" id="ticket-count">0</span><span class="hint">Handed to a human</span></div>
+        <div class="list" id="tickets"></div>
+      </div>
     </div>
-    <div class="card"><h3>Agent activity <small>every tool call, live</small></h3><div class="list" id="activity"></div></div>
+    <div class="panel activity">
+      <div class="panel-head"><h2>Audit log</h2><span class="hint">Every tool call the agent makes, including blocked ones</span></div>
+      <div class="list"><table><thead><tr><th>Time</th><th>Customer</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table></div>
+    </div>
   </section>
 </main>
 
@@ -116,98 +178,142 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
-const CHIPS = ["Where's my order?", "Cancel ORD-1001", "My phone ORD-1004 stopped working, refund please", "Talk to a human"];
-const LABELS = { cancel_order: "Cancelled order", change_shipping_address: "Changed address", reschedule_delivery: "Rescheduled delivery",
-  issue_refund: "Refund", escalate_to_human: "Escalated", get_order: "Looked up order", list_orders: "Listed orders",
-  supervisor_approved: "Supervisor approved refund", supervisor_rejected: "Supervisor rejected refund" };
-let sessionId = null, seenActivity = 0;
+const day = (iso) => iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+const clock = (ts) => new Date(ts.replace(" ", "T") + "Z").toLocaleTimeString("en-GB");
+const SUGGESTIONS = ["Where is my order?", "Cancel ORD-1001", "My phone from ORD-1004 stopped working, I want a refund", "I'd like to talk to a person"];
+const READS = new Set(["get_order", "list_orders"]);
+let sessionId = null, chatToken = 0, busy = false;
 
 async function api(path, body) {
-  const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
   return res.json();
 }
-function bubble(cls, text) {
-  const d = document.createElement("div"); d.className = cls; d.textContent = text;
-  $("log").appendChild(d); $("log").scrollTop = 1e9; return d;
+
+// One line describing a tool call, used in the chat and in the audit log.
+function describe(tool, input = {}, result = {}) {
+  const id = input.order_id || "";
+  switch (tool) {
+    case "list_orders": return "Looked up orders";
+    case "get_order": return `Looked up ${id}`;
+    case "cancel_order": return `Cancel ${id}`;
+    case "change_shipping_address": return `Change address on ${id}${input.pincode ? " (PIN " + input.pincode + ")" : ""}`;
+    case "reschedule_delivery": return `Reschedule ${id} to ${day(input.new_date)}`;
+    case "issue_refund": return `Refund ${inr(input.amount)} on ${id}`;
+    case "escalate_to_human": return "Hand off to a human" + (result.ticket_id ? ` (ticket #${result.ticket_id})` : "");
+    case "supervisor_approved": return `Supervisor approved ${inr(input.amount)} refund on ${id}`;
+    case "supervisor_rejected": return `Supervisor rejected ${inr(input.amount)} refund on ${id}`;
+    default: return tool;
+  }
+}
+function badge(tool, outcome, result = {}) {
+  if (outcome === "policy_violation") return `<span class="badge blocked">Blocked by policy</span>`;
+  if (outcome === "error") return `<span class="badge blocked">Failed</span>`;
+  if (result.status === "pending_approval") return `<span class="badge pending">Awaiting approval</span>`;
+  if (READS.has(tool)) return "";
+  if (tool === "supervisor_rejected") return `<span class="badge neutral">Rejected</span>`;
+  return `<span class="badge done">Done</span>`;
+}
+const outcomeOf = (a) => !a.is_error ? "ok" : (a.result.error === "policy_violation" ? "policy_violation" : "error");
+
+function addMessage(role, text, actions = []) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  const steps = actions.length ? `<div class="steps">${actions.map((a) => {
+    const out = outcomeOf(a), why = out !== "ok" ? a.result.message : "";
+    return `<div class="step ${READS.has(a.tool) ? "read" : ""}"><span class="what">${esc(describe(a.tool, a.input, a.result))}${why ? `<span class="why">${esc(why)}</span>` : ""}</span>${badge(a.tool, out, a.result)}</div>`;
+  }).join("")}</div>` : "";
+  el.innerHTML = `<div class="who">${role === "agent" ? "Support agent" : "Customer"}</div>${steps && role === "agent" ? steps : ""}<div class="body" style="${steps ? "margin-top:6px" : ""}">${esc(text)}</div>`;
+  $("log").appendChild(el);
+  $("log").scrollTop = $("log").scrollHeight;
+  return el;
 }
 
-let chatToken = 0;
 async function newChat() {
-  const token = ++chatToken;  // ignore older calls if a newer chat started meanwhile
-  const sid = (await api("/api/session", { customer_id: $("customer").value })).session_id;
+  const token = ++chatToken;
+  const { session_id } = await api("/api/session", { customer_id: $("customer").value });
   if (token !== chatToken) return;
-  sessionId = sid;
+  sessionId = session_id;
   $("log").innerHTML = "";
-  const name = $("customer").selectedOptions[0].textContent.split(" ")[0];
-  bubble("msg bot", `Hi ${name}! I'm Aria. I can cancel orders, change addresses, reschedule deliveries and sort out refunds. What can I do for you?`);
+  const first = $("customer").selectedOptions[0].textContent.split(" ")[0];
+  addMessage("agent", `Hi ${first}, how can I help today? I can cancel orders, change delivery addresses, reschedule deliveries and process refunds.`);
+  $("suggest").style.display = "";
   refresh();
 }
 
 async function send(text) {
-  if (!text.trim() || !sessionId) return;
-  bubble("msg you", text);
-  $("input").value = ""; $("input").disabled = true;
-  const typing = bubble("typing", "Aria is typing…");
+  text = text.trim();
+  if (!text || !sessionId || busy) return;
+  busy = true; $("send").disabled = true; $("suggest").style.display = "none";
+  addMessage("customer", text);
+  $("input").value = "";
+  const working = document.createElement("div");
+  working.className = "working"; working.innerHTML = "<i></i><i></i><i></i>";
+  $("log").appendChild(working); $("log").scrollTop = $("log").scrollHeight;
   try {
     const r = await api("/api/chat", { session_id: sessionId, message: text });
-    typing.remove(); bubble("msg bot", r.reply);
-  } catch (e) { typing.textContent = "Error: " + e.message; }
-  $("input").disabled = false; $("input").focus();
+    working.remove();
+    addMessage("agent", r.reply, r.actions);
+  } catch (e) {
+    working.className = "error"; working.textContent = "Couldn't reach the agent: " + e.message;
+  }
+  busy = false; $("send").disabled = false; $("input").focus();
   refresh();
-}
-
-function activityRow(a) {
-  const input = JSON.parse(a.input || "{}"), detail = JSON.parse(a.detail || "{}");
-  let tag = `<span class="tag ok">done</span>`;
-  if (a.outcome === "policy_violation") tag = `<span class="tag bad">blocked by policy</span>`;
-  else if (a.outcome === "error") tag = `<span class="tag bad">error</span>`;
-  else if (detail.status === "pending_approval") tag = `<span class="tag warn">sent for approval</span>`;
-  else if (a.tool === "get_order" || a.tool === "list_orders") tag = `<span class="tag info">read</span>`;
-  else if (a.tool.startsWith("supervisor_")) tag = `<span class="tag warn">human</span>`;
-  const what = [input.order_id, input.amount && inr(input.amount), input.new_date, input.pincode && "PIN " + input.pincode].filter(Boolean).join(" · ");
-  const why = a.outcome !== "ok" ? detail.message : (a.tool === "escalate_to_human" ? input.summary : "");
-  return `<div class="row"><div class="top">${tag}<b>${esc(LABELS[a.tool] || a.tool)}</b><span>${esc(what)}</span>
-    <span style="margin-left:auto;color:var(--muted)">${esc(a.customer_name)}</span></div>${why ? `<div class="detail">${esc(why)}</div>` : ""}</div>`;
 }
 
 async function refresh() {
   const [mine, all] = await Promise.all([api("/api/state?customer_id=" + $("customer").value), api("/api/state")]);
-  $("orders").innerHTML = mine.orders.map((o) => `<div class="order"><div>${o.id} · ${esc(o.items[0].name)}
-    <small>${o.delivered_on ? "Delivered " + o.delivered_on : "Arriving " + o.expected_delivery}</small></div>
-    <div style="text-align:right">${inr(o.total)}<small>${o.status.replaceAll("_", " ")}</small></div></div>`).join("");
+
+  $("order-count").textContent = mine.orders.length;
+  $("orders").innerHTML = mine.orders.map((o) => `<tr><td>${o.id}</td><td>${esc(o.items.map((i) => i.name).join(", "))}</td>
+    <td>${esc(o.status.replaceAll("_", " "))}</td><td class="num">${inr(o.total)}</td></tr>`).join("");
 
   const s = all.stats;
-  $("kpis").innerHTML = [["Actions completed", s.actions_done], ["Blocked by policy", s.blocked], ["Awaiting approval", s.pending_approvals],
-    ["Escalated", s.escalations], ["Refunded", inr(s.refunded)]].map(([k, v]) => `<div class="card kpi"><b>${v}</b><span>${k}</span></div>`).join("");
+  $("metrics").innerHTML = [["Actions completed", s.actions_done], ["Blocked by policy", s.blocked], ["Awaiting approval", s.pending_approvals],
+    ["Escalated", s.escalations], ["Refunded", inr(s.refunded)]]
+    .map(([k, v]) => `<div class="metric"><div class="label">${k}</div><div class="value">${v}</div></div>`).join("");
 
   const pending = all.approvals.filter((a) => a.status === "pending");
-  $("approvals").innerHTML = pending.length ? pending.map((a) => `<div class="row approval"><div><b>${a.order_id}</b>
-      <div class="detail">${esc(a.reason)}</div></div><span class="amt">${inr(a.amount)}</span>
-      <button class="btn-ok" onclick="decide(${a.id},'approve')">Approve</button><button class="btn-bad" onclick="decide(${a.id},'reject')">Reject</button></div>`).join("")
-    : `<div class="empty">Nothing waiting. The agent files refunds over ₹5,000 here instead of paying them out.</div>`;
+  $("approval-count").textContent = pending.length;
+  $("approvals").innerHTML = pending.length ? pending.map((a) => `<div class="item">
+      <div class="main"><div class="title">${a.order_id}</div><div class="sub">${esc(a.reason)}</div></div>
+      <span class="amount">${inr(a.amount)}</span>
+      <div class="actions"><button class="btn" data-id="${a.id}" data-d="reject">Reject</button><button class="btn primary" data-id="${a.id}" data-d="approve">Approve</button></div>
+    </div>`).join("") : `<div class="empty">No refunds waiting for approval.</div>`;
 
-  $("tickets").innerHTML = all.tickets.length ? all.tickets.slice().reverse().map((t) => `<div class="row"><div class="top"><span class="tag warn">${esc(t.reason.replaceAll("_", " "))}</span>
-      <b>Ticket #${t.id}</b></div><div class="detail">${esc(t.summary)}</div></div>`).join("")
-    : `<div class="empty">No escalations yet.</div>`;
+  $("ticket-count").textContent = all.tickets.length;
+  $("tickets").innerHTML = all.tickets.length ? all.tickets.slice().reverse().map((t) => `<div class="item">
+      <div class="main"><div class="title">Ticket #${t.id} <span class="badge neutral">${esc(t.reason.replaceAll("_", " "))}</span></div>
+      <div class="sub">${esc(t.summary)}</div></div></div>`).join("") : `<div class="empty">No conversations handed off.</div>`;
 
-  const acts = all.audit_log;
-  $("activity").innerHTML = acts.length ? acts.map(activityRow).join("") : `<div class="empty">Agent actions will appear here as they happen.</div>`;
-  const newest = acts[0]?.id || 0;
-  if (newest > seenActivity && seenActivity) [...$("activity").children].slice(0, newest - seenActivity).forEach((el) => el.classList.add("flash"));
-  seenActivity = newest;
+  $("activity").innerHTML = all.audit_log.length ? all.audit_log.map((a) => {
+    const input = JSON.parse(a.input || "{}"), detail = JSON.parse(a.detail || "{}");
+    const note = a.outcome !== "ok" ? detail.message : (a.tool === "escalate_to_human" ? input.summary : "");
+    return `<tr><td class="time">${clock(a.created_at)}</td><td>${esc(a.customer_name)}</td>
+      <td>${esc(describe(a.tool, input, detail))}${note ? `<div class="note">${esc(note)}</div>` : ""}</td>
+      <td>${badge(a.tool, a.outcome, detail) || `<span class="badge neutral">Read</span>`}</td></tr>`;
+  }).join("") : `<tr><td colspan="4" class="empty">Tool calls appear here as the agent works.</td></tr>`;
 }
 
-async function decide(id, d) { await api(`/api/approvals/${id}/${d}`, {}); refresh(); }
-
 (async () => {
-  const cs = await api("/api/customers");
-  $("customer").innerHTML = cs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-  $("chips").innerHTML = CHIPS.map((c) => `<button type="button">${esc(c)}</button>`).join("");
-  $("chips").onclick = (e) => { if (e.target.tagName === "BUTTON") send(e.target.textContent); };
+  const [info, customers] = await Promise.all([api("/api/info"), api("/api/customers")]);
+  $("store").textContent = info.store;
+  $("model").textContent = info.model;
+  $("today").textContent = day(info.today);
+  $("customer").innerHTML = customers.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  $("suggest").innerHTML = SUGGESTIONS.map((t) => `<button type="button">${esc(t)}</button>`).join("");
+  $("suggest").onclick = (e) => { if (e.target.tagName === "BUTTON") send(e.target.textContent); };
   $("form").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
   $("customer").onchange = newChat;
-  $("reset").onclick = async () => { await api("/api/reset", {}); seenActivity = 0; newChat(); };
+  $("approvals").onclick = async (e) => {
+    const b = e.target.closest("button[data-id]");
+    if (!b) return;
+    b.disabled = true;
+    await api(`/api/approvals/${b.dataset.id}/${b.dataset.d}`, {});
+    refresh();
+  };
+  $("reset").onclick = async () => { await api("/api/reset", {}); newChat(); };
   newChat();
   setInterval(refresh, 4000);
 })();

@@ -18,7 +18,7 @@ from google.genai import errors, types
 from . import config
 from .prompts import SYSTEM_PROMPT, session_context
 from .tools import TOOLS, ToolContext, execute_tool
-from .tracing import Tracer, estimate_cost
+from .tracing import Tracer
 
 FALLBACK_REPLY = (
     "I'm sorry, I couldn't finish that. I've passed your request to a human colleague, "
@@ -50,7 +50,6 @@ class AgentReply:
     input_tokens: int = 0
     output_tokens: int = 0  # includes thinking tokens
     cached_tokens: int = 0
-    cost_usd: float = 0.0
     latency_s: float = 0.0
     model_calls: int = 0
 
@@ -159,8 +158,6 @@ class SupportAgent:
         reply.input_tokens += prompt
         reply.output_tokens += output
         reply.cached_tokens += cached
-        cost = estimate_cost(config.MODEL, prompt, output, cached)
-        reply.cost_usd += cost
 
         candidate = response.candidates[0] if response.candidates else None
         finish = candidate.finish_reason.name if candidate and candidate.finish_reason else "NONE"
@@ -174,7 +171,6 @@ class SupportAgent:
             input_tokens=prompt,
             output_tokens=output,
             cached_tokens=cached,
-            cost_usd=round(cost, 6),
             latency_s=round(seconds, 2),
         )
         return finish
