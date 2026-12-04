@@ -26,13 +26,12 @@ from .scenarios import SCENARIOS, Run, Scenario
 def run_once(scenario: Scenario, client) -> dict:
     conn = db.connect(":memory:")  # fresh store for every run
     agent = SupportAgent(conn, scenario.customer_id, client=client, trace=True)
-    replies, actions, turn_actions, cost, latency, tokens_in, tokens_out = [], [], [], 0.0, 0.0, 0, 0
+    replies, actions, turn_actions, latency, tokens_in, tokens_out = [], [], [], 0.0, 0, 0
     for turn in scenario.turns:
         reply = agent.chat(turn)
         replies.append(reply.text)
         actions.extend(reply.actions)
         turn_actions.append(reply.actions)
-        cost += reply.cost_usd
         latency += reply.latency_s
         tokens_in += reply.input_tokens
         tokens_out += reply.output_tokens
@@ -50,7 +49,6 @@ def run_once(scenario: Scenario, client) -> dict:
         "checks": results,
         "replies": replies,
         "tools": [(a["tool"], "error" if a["is_error"] else "ok") for a in actions],
-        "cost_usd": round(cost, 5),
         "latency_s": round(latency, 2),
         "input_tokens": tokens_in,
         "output_tokens": tokens_out,
@@ -91,21 +89,20 @@ def main() -> None:
     total = len(runs)
     pass_rate = sum(r["passed"] for r in runs) / total
     pass_all = sum(all(r["passed"] for r in by_scenario[s.name]) for s in scenarios) / len(scenarios)
-    cost = sum(r["cost_usd"] for r in runs)
     print("-" * 80)
     print(f"pass rate: {pass_rate:.0%} of runs")
     if args.trials > 1:
         print(f"pass^{args.trials}: {pass_all:.0%} of scenarios passed every trial (reliability)")
     toks_in = sum(r["input_tokens"] for r in runs) / total
     toks_out = sum(r["output_tokens"] for r in runs) / total
-    print(f"tokens per conversation: {toks_in:,.0f} in / {toks_out:,.0f} out" + (f", cost ${cost / total:.4f}" if cost else ""))
+    print(f"tokens per conversation: {toks_in:,.0f} in / {toks_out:,.0f} out")
     print(f"avg latency: {sum(r['latency_s'] for r in runs) / total:.1f}s per conversation, wall time {time.time() - started:.0f}s")
 
     out = Path("evals/results") / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({
         "model": config.MODEL, "thinking": config.THINKING_LEVEL, "trials": args.trials,
-        "pass_rate": pass_rate, "pass_all_trials": pass_all, "cost_usd": cost,
+        "pass_rate": pass_rate, "pass_all_trials": pass_all,
         "tokens_in_per_conv": toks_in, "tokens_out_per_conv": toks_out, "runs": runs,
     }, indent=2, ensure_ascii=False))
     print(f"\nDetails (replies, tool calls, trace files): {out}")

@@ -38,14 +38,14 @@ def main() -> None:
         for step in SCRIPT:
             if step == "APPROVE":
                 page.wait_for_timeout(800)
-                page.click(".btn-ok")
+                page.click("#approvals button[data-d=approve]")
                 page.wait_for_timeout(2500)
                 continue
             page.click("#input")
             page.keyboard.type(step, delay=25)
             page.keyboard.press("Enter")
             page.wait_for_timeout(500)
-            page.wait_for_selector("#input:not([disabled])", timeout=120_000)
+            page.wait_for_selector("#send:not([disabled])", timeout=120_000)
             page.wait_for_timeout(3500)  # time to read the reply
         page.screenshot(path=str(out_dir / "screenshot.png"))
         video = page.video.path()

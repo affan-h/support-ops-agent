@@ -2,8 +2,7 @@
 
 One line per event (user message, model call, tool call, reply). Open a file in
 traces/ to see exactly what the agent saw, thought (summarized), did and spent.
-Production teams use tools like Langfuse or OpenTelemetry for this; the idea is
-the same.
+The same events map directly onto OpenTelemetry spans or Langfuse traces.
 """
 
 import json
@@ -11,16 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .config import PRICES, TRACE_DIR
-
-
-def estimate_cost(model: str, input_tokens: int, output_tokens: int, cached_tokens: int = 0) -> float:
-    """USD estimate from config.PRICES; 0 if the model has no price entry (e.g. free tier)."""
-    p = PRICES.get(model)
-    if not p:
-        return 0.0
-    uncached = max(input_tokens - cached_tokens, 0)
-    return (uncached * p["input"] + cached_tokens * p.get("cached", p["input"]) + output_tokens * p["output"]) / 1_000_000
+from .config import TRACE_DIR
 
 
 class Tracer:

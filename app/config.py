@@ -18,12 +18,8 @@ MAX_OUTPUT_TOKENS = 8192
 # Hard cap on model calls per customer message, so a confused agent can't loop forever.
 MAX_AGENT_STEPS = 10
 
-# Optional price table (USD per 1M tokens) for cost estimates in traces/evals.
-# Fill in from https://ai.google.dev/gemini-api/docs/pricing for your model; on the
-# free tier the real cost is $0, so token counts are what the evals report.
-PRICES: dict[str, dict[str, float]] = {
-    # "gemini-3.8-flash": {"input": 0.0, "output": 0.0, "cached": 0.0},
-}
+# The store the agent works for. Shown to the model and in the UI.
+STORE_NAME = os.getenv("STORE_NAME", "BazaarBox")
 
 # --- Simulation settings --------------------------------------------------
 # The store runs on a fixed "today" so the seed data and the evals stay

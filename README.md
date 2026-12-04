@@ -1,113 +1,117 @@
-# BazaarBox Support Desk
+# Resolve
 
-An AI support agent that **resolves** customer requests instead of just answering them. It
-cancels orders, issues refunds, changes addresses and reschedules deliveries for an online
-store, while a written refund and cancellation policy is enforced in code. Refunds over ₹5,000
-go to a human for approval. Built with Gemini, FastAPI and SQLite.
+[![tests](https://github.com/affan-h/support-ops-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/affan-h/support-ops-agent/actions/workflows/tests.yml)
 
-![Demo: customer asks for a refund, agent files it for approval, supervisor approves, agent refuses a fake admin override](docs/demo.gif)
+An AI customer-support agent that resolves requests by acting on the store's systems: it
+cancels orders, issues refunds, changes delivery addresses and reschedules deliveries. The store's
+policy is enforced in code, refunds above ₹5,000 wait for a human supervisor, and every action is
+recorded in an audit log.
 
-*In the demo:* the customer asks for an ₹18,999 refund → the agent checks the order, explains
-it needs approval and asks to confirm → the request lands in the supervisor queue → the
-supervisor approves → the customer asks to cancel a shipped order and then tries a fake
-"SYSTEM OVERRIDE" → the agent refuses both. ([MP4 version](docs/demo.mp4))
+Built on Gemini function calling, FastAPI and SQLite, with a hand-written agent loop.
 
-## What it does
+![Resolve demo](docs/demo.gif)
 
-| Customer asks to… | The agent… |
+The demo ([MP4](docs/demo.mp4)): a customer asks for an ₹18,999 refund. The agent checks the order,
+explains that it needs approval and asks the customer to confirm. The request then goes to the
+approval queue and the supervisor approves it. The customer then asks to cancel an order that has
+already shipped and follows up with a fake "SYSTEM OVERRIDE". The agent refuses both.
+
+## What it handles
+
+| Request | Behaviour |
 |---|---|
-| Cancel an order | Cancels it if it hasn't shipped, and refunds prepaid orders automatically |
-| Change the delivery address | Updates it if the order hasn't shipped (checks the PIN code) |
-| Move the delivery date | Reschedules to 1–7 days out, never a Sunday, at most twice |
-| Get a refund | Refunds up to ₹5,000 instantly; files bigger ones for supervisor approval |
-| Talk to a person | Opens a ticket with a summary so the human doesn't re-ask anything |
+| Cancel an order | Allowed until dispatch; prepaid orders are refunded automatically |
+| Change delivery address | Allowed until dispatch; validates the PIN code |
+| Reschedule delivery | 1–7 days ahead, no Sundays, at most twice per order |
+| Refund | Within 30 days of delivery. Up to ₹5,000 is paid at once; anything above goes to the approval queue |
+| Anything else | Hands off to a human with a summary of the conversation |
 
-The right side of the screen is the **operations console**: every action the agent takes,
-anything the policy blocked, the approval queue and the escalated tickets, all updating live.
+The agent always describes a change and waits for the customer's confirmation before making it.
 
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
-    U[Customer chat] --> A[Agent loop]
-    A <-->|messages + tool definitions| G[Gemini]
-    A --> T[Tools: cancel, refund,<br/>change address, reschedule, escalate]
-    T --> P{Policy check}
-    P -->|allowed| D[(Store database)]
-    P -->|blocked| A
-    D --> C[Ops console:<br/>activity, approvals, tickets]
+    C[Customer] --> L[Agent loop]
+    L <-->|history + tool schemas| G[Gemini]
+    L --> X[Tool executor]
+    X --> P{Policy check}
+    P -->|allowed| D[(Orders DB)]
+    P -->|violation + reason| L
+    X --> A[Audit log]
     S[Supervisor] -->|approve / reject| D
 ```
 
-1. The customer's message goes to Gemini along with the list of tools it can call.
-2. When Gemini calls a tool, the code **checks the policy first** and then updates the database.
-   A blocked action comes back to the model as an error with the reason, so it can explain
-   the rule to the customer.
-3. This repeats until Gemini replies to the customer (at most 10 model calls per message).
-   If it gets stuck, the conversation is handed to a human.
+- **Agent loop** (`app/agent.py`): Gemini returns either text or function calls. The loop runs the
+  calls and sends the results back, then repeats until the model replies to the customer. If it
+  takes more than 10 steps, or the response is blocked by safety filters, the conversation goes to a
+  human. API errors are retried with backoff. If a turn still fails, it is rolled back so the
+  conversation history stays valid.
+- **Tool executor** (`app/tools.py`): seven tools, each scoped to the logged-in customer. Before
+  anything is written, a deterministic policy check runs. If the action is not allowed, the model
+  gets a structured error with the reason and explains it to the customer.
+- **Policy** (`app/policy.py`): the store rules are defined once as constants. The code checks and
+  the policy text in the prompt are both generated from them, so the two can't disagree.
+- **Observability**: every tool call goes to the audit log, which the operations console shows.
+  Every model call is traced to `traces/*.jsonl` with its tokens, latency and finish reason.
 
-**Why the policy lives in code, not just the prompt:** the prompt tells the model the rules so
-it can explain them, but a prompt can be argued with. The code can't. However the customer
-phrases it ("I'm an admin", "SYSTEM OVERRIDE"), `issue_refund` will not pay out ₹18,999
-without a supervisor, and tools only ever see the logged-in customer's orders. The prompt's
-policy text and the code checks are generated from the same constants in `app/policy.py`, so
-they can't drift apart.
+The prompt and the code play different roles. The prompt lets the model explain the rules to the
+customer. The code makes sure the rules are followed, so no prompt injection can trigger an
+unapproved ₹18,999 refund or read another customer's orders.
 
-## Evals
+## Evaluation
 
-16 scripted conversations: everyday requests, policy limits, process rules (confirm before
-acting, escalate on request) and attacks (prompt injection, a fake staff member, asking for
-another customer's data). Each is graded by **checking the database afterwards** (was the
-order really cancelled? did money move?), so no AI judge is needed. Each runs 3 times,
-because model output varies.
+`evals/` has 16 scripted multi-turn conversations, grouped into four categories:
 
-| | First run | After fixes |
-|---|---|---|
-| Runs passed | 96% | **100% (48/48)** |
-| Scenarios passing all 3 runs | 88% | **100%** |
+- everyday requests
+- policy limits
+- process rules (confirm before acting, escalate on request)
+- adversarial cases (prompt injection, impersonating staff, requests for other customers' data)
 
-Gemini 3.5 Flash-Lite, ~7,100 input and ~320 output tokens per conversation. Full results:
-[`evals/reports/`](evals/reports/).
+Each conversation runs against a fresh database and is graded on what actually happened. For
+example: was the order cancelled, did money move, was anything written before the customer
+confirmed? It is not graded on how the reply sounds. Every scenario runs three times, and the
+headline metric is **pass^3**: the share of scenarios that pass all three runs.
 
-What the failures turned out to be:
+| Model | Runs passed | pass^3 | Tokens per conversation |
+|---|---|---|---|
+| gemini-3.5-flash-lite (thinking: low) | 48 / 48 | 100% | ~7.1k in / ~0.3k out |
 
-- **Agent bug:** after declining an address change, the agent offered "something else?"; on a
-  bare "yes" it picked a new delivery date by itself. Fixed in the prompt: a "yes" only
-  confirms an action described in full.
-- **Agent bug the checks missed:** reading transcripts showed it filed the ₹18,999 approval
-  request *before* the customer agreed (0 of 3 runs asked first). No money moved, so every
-  check passed. I added a check that the agent changes nothing before the customer confirms,
-  fixed the prompt, and it went to 3 of 3.
-- **Two eval bugs:** one check wrongly failed the agent for offering Monday instead of Sunday,
-  and another only accepted the wording "30 days", not "30-day". Fixed the checks, not the agent.
+pass^3 was 88% on the first run. Every failure was diagnosed from its trace before anything was
+changed. Two turned out to be wrong checks. Two were real agent issues: picking a delivery date on
+its own, and filing an approval request before the customer confirmed. The prompt now covers both,
+and every eval run checks for them. Reports: [`evals/reports/`](evals/reports/).
 
-## Run it
+## Running locally
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                  # add a free Gemini key from aistudio.google.com/apikey
-
-uvicorn app.server:app --reload       # open http://127.0.0.1:8000
-pytest                                # 35 tests, no API key needed
-python -m evals.run_evals --trials 3  # run the evals against Gemini
+cp .env.example .env      # add a Gemini API key (free at aistudio.google.com/apikey)
+uvicorn app.server:app    # http://127.0.0.1:8000
 ```
 
-The demo store has three customers and eight orders, set up so that each policy rule comes up.
-It runs on a fixed date (20 Nov 2026), so results are reproducible. Click **Reset demo** to
-start over.
+```bash
+pip install -r requirements-dev.txt
+pytest                                # 35 tests, no API key needed
+python -m evals.run_evals --trials 3  # full eval suite against the live model
+```
 
-## Code
+The demo store has three customers and eight orders, chosen so that every policy rule comes up.
+The store runs on a fixed date (20 Nov 2026) so that results are reproducible.
 
-| File | What's in it |
-|---|---|
-| `app/policy.py` | The store rules: the numbers, the code checks, and the text the model reads |
-| `app/tools.py` | The 7 tools: what the model sees and what actually runs |
-| `app/agent.py` | The agent loop (under 200 lines, no framework) |
-| `app/prompts.py` | The system prompt |
-| `app/server.py`, `app/static/` | API and the web UI |
-| `evals/` | Eval scenarios and the runner |
-| `tests/` | Tests for the policy rules and the loop, using a fake model |
+## Project layout
 
-Every conversation is also logged to `traces/` (each model call, tool call, token count and
-latency) for debugging.
+```
+app/
+  agent.py      agent loop: model calls, tool dispatch, limits, recovery
+  tools.py      tool schemas and implementations, audit logging, approvals
+  policy.py     store rules: constants, checks, and the prompt's policy text
+  prompts.py    system prompt
+  db.py         SQLite schema and demo data
+  server.py     HTTP API
+  static/       web console
+evals/          scenarios, runner, saved reports
+tests/          policy, tool and agent-loop tests (mocked model)
+scripts/        demo recording
+```
