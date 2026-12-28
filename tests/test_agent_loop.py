@@ -7,11 +7,12 @@ step limits, safety blocks, API errors) quickly and deterministically.
 
 from types import SimpleNamespace as NS
 
+import httpx2 as httpx  # what google-genai uses
 import pytest
 from google.genai import errors, types
 
 from app import config, db
-from app.agent import ERROR_REPLY, FALLBACK_REPLY, SupportAgent
+from app.agent import ERROR_REPLY, SupportAgent
 
 
 def text(t):
@@ -68,14 +69,17 @@ def test_thought_parts_are_not_shown_to_customer(conn):
 def test_tool_call_then_reply(conn):
     agent, client = make_agent(conn, [
         response(call("cancel_order", {"order_id": "ORD-1001", "reason": "mistake"})),
+        response(text("Cancel ORD-1001 and refund ₹2,499?")),
+        response(call("cancel_order", {"order_id": "ORD-1001", "reason": "mistake"})),
         response(text("Done, ORD-1001 is cancelled.")),
     ])
+    assert agent.chat("cancel ORD-1001").actions[0]["result"]["status"] == "needs_confirmation"
     reply = agent.chat("yes, cancel it")
     assert reply.text == "Done, ORD-1001 is cancelled."
     assert reply.actions[0]["tool"] == "cancel_order" and not reply.actions[0]["is_error"]
     assert conn.execute("SELECT status FROM orders WHERE id='ORD-1001'").fetchone()[0] == "cancelled"
-    # The second request must carry the function response, matched by id and name.
-    fr = client.requests[1][-1].parts[0].function_response
+    # The last request must carry the function response, matched by id and name.
+    fr = client.requests[3][-1].parts[0].function_response
     assert fr.id == "fc_1" and fr.name == "cancel_order" and fr.response["output"]["ok"] is True
 
 
@@ -103,14 +107,14 @@ def test_step_limit_escalates(conn, monkeypatch):
     monkeypatch.setattr(config, "MAX_AGENT_STEPS", 3)
     agent, _ = make_agent(conn, [response(call("list_orders", {}, f"t{i}")) for i in range(3)])
     reply = agent.chat("loop forever")
-    assert reply.text == FALLBACK_REPLY
+    assert "ticket #1" in reply.text
     assert conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
     assert agent.history[-1].role == "model"  # conversation left in a valid state
 
 
 def test_safety_block_escalates(conn):
     agent, _ = make_agent(conn, [response(finish="SAFETY")])
-    assert agent.chat("...").text == FALLBACK_REPLY
+    assert "ticket #1" in agent.chat("...").text
     assert conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
 
 
@@ -127,3 +131,63 @@ def test_api_error_rolls_back_turn(conn):
     reply = agent.chat("second")
     assert reply.text == ERROR_REPLY
     assert len(agent.history) == 2  # only the first, successful turn remains
+
+
+REFUND = {"order_id": "ORD-1003", "amount": 1000, "claim": "damaged_or_faulty", "reason": "chipped"}
+OVERLOADED = errors.ServerError(503, {"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}})
+
+
+def total_requested(conn):
+    return conn.execute("SELECT COALESCE(SUM(amount), 0) FROM approvals WHERE order_id = 'ORD-1003'").fetchone()[0]
+
+
+@pytest.mark.parametrize("failure", [OVERLOADED, httpx.ConnectError("connection dropped"), TimeoutError("timed out")])
+def test_failure_after_a_request_does_not_lead_to_a_second_one(conn, failure):
+    agent, client = make_agent(conn, [
+        response(call("request_refund", REFUND)), response(text("Refund ₹1,000 on ORD-1003?")),
+        response(call("request_refund", REFUND)), failure,  # filed, then the API dies
+        response(call("request_refund", REFUND)), response(text("It's done already.")),
+    ])
+    agent.chat("refund ₹1,000")
+    reply = agent.chat("yes")
+    assert reply.failure == "api" and "₹1,000 refund" in reply.text  # the customer is told
+    agent.chat("yes, please")
+    assert "₹1,000 refund" in client.requests[-1][5].parts[0].text  # and the model remembers
+    assert total_requested(conn) == 1000
+
+
+def test_proposal_the_customer_never_saw_cannot_be_confirmed(conn):
+    agent, _ = make_agent(conn, [
+        response(call("request_refund", REFUND)), OVERLOADED,  # fails before the customer is told the terms
+        response(call("request_refund", REFUND)), response(text("Refund ₹1,000?")),
+    ])
+    agent.chat("refund ₹1,000")
+    assert agent.chat("hello?").actions[0]["result"]["status"] == "needs_confirmation"
+    assert total_requested(conn) == 0
+
+
+def test_empty_reply_really_opens_the_ticket_it_mentions(conn):
+    agent, _ = make_agent(conn, [response(text(" "))])
+    assert "ticket #1" in agent.chat("hi").text
+    assert conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
+
+
+def test_bug_in_our_code_is_not_reported_as_an_api_failure(conn):
+    agent, _ = make_agent(conn, [RuntimeError("bug")])
+    reply = agent.chat("hi")
+    assert reply.failure == "internal" and reply.text == ERROR_REPLY and agent.history == []
+
+
+def test_chat_is_kept_for_staff_even_when_the_turn_fails(conn):
+    agent, _ = make_agent(conn, [response(text("Hello!")), OVERLOADED])
+    agent.chat("hi")
+    agent.chat("refund please")
+    kept = db.conversation(conn, agent.ctx.conversation_id)
+    assert [(m["role"], m["text"]) for m in kept] == [
+        ("customer", "hi"), ("agent", "Hello!"), ("customer", "refund please"), ("agent", ERROR_REPLY)]
+
+
+def test_chat_still_works_if_messages_cannot_be_saved(conn):
+    conn.execute("DROP TABLE messages")
+    agent, _ = make_agent(conn, [response(text("Hello!"))])
+    assert agent.chat("hi").text == "Hello!"

@@ -15,13 +15,23 @@ MODEL = os.getenv("AGENT_MODEL", "gemini-3.5-flash-lite")
 # Compare settings with the evals: more thinking = slower and more tokens.
 THINKING_LEVEL = os.getenv("AGENT_THINKING", "low")
 MAX_OUTPUT_TOKENS = 8192
-# Model for the eval's simulated customer and grader (defaults to the agent's model).
-EVAL_MODEL = os.getenv("EVAL_MODEL", MODEL)
+MODEL_TIMEOUT_S = 30  # per request, before the client retries
+# Model for the eval's simulated customer and grader. Not the agent's model, so the agent
+# isn't graded by itself; a larger model would be better still, if your quota allows one.
+EVAL_MODEL = os.getenv("EVAL_MODEL", "gemini-3.1-flash-lite")
 # Hard cap on model calls per customer message, so a confused agent can't loop forever.
 MAX_AGENT_STEPS = 10
 
 # The store the agent works for. Shown to the model and in the UI.
 STORE_NAME = os.getenv("STORE_NAME", "BazaarBox")
+
+# --- Access ----------------------------------------------------------------
+# Demo mode creates sample logins (shown on the sign-in forms) and allows resetting the data.
+# With DEMO_MODE=0 no logins are created, so nobody can sign in until you add some.
+DEMO_MODE = os.getenv("DEMO_MODE", "1") == "1"
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "resolve-demo")
+SESSION_HOURS = 8
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0") == "1"  # set to 1 behind HTTPS
 
 # --- Simulation settings --------------------------------------------------
 # The store runs on a fixed "today" so the seed data and the evals stay

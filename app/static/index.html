@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resolve</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #fafafa; --surface: #fff; --subtle: #f4f4f5; --line: #e4e4e7; --line-strong: #d4d4d8;
@@ -95,7 +93,7 @@
   .metric .label { font-size: 12px; color: var(--muted); }
   .metric .value { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .list { max-height: 280px; overflow-y: auto; }
+  .list { max-height: 420px; overflow-y: auto; }
   .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
   .item:first-child { border-top: 0; }
   .item .main { min-width: 0; flex: 1; }
@@ -115,6 +113,39 @@
   .orders table th, .orders table td { padding: 6px 8px; }
   .activity .list { max-height: none; }
 
+  /* sign-in */
+  [hidden] { display: none !important; }
+  .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .panel-head .btn { height: 28px; padding: 0 10px; font-size: 12px; }
+  .panel-head .who-am-i { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .signin { margin: auto; width: 100%; max-width: 320px; padding: 24px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .signin h2 { margin: 0; font-size: 15px; }
+  .signin p { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+  .signin label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .signin input, .signin select { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; }
+  .signin .btn { height: 36px; }
+  .signin .problem { color: var(--red); font-size: 13px; min-height: 20px; }
+  .ops-body { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; }
+  #ops-problem { color: var(--red); font-size: 13px; }
+  .confirm { margin-top: 6px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; white-space: normal; }
+  .confirm .label { font-size: 11px; color: var(--muted); }
+
+  .claim td { padding-top: 0 !important; }
+  .claim .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--subtle); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  .claim .btn { height: 26px; padding: 0 10px; font-size: 12px; margin-left: auto; }
+  #photo-problem { color: var(--red); font-size: 12px; padding: 0 16px 8px; }
+  #photo-problem:empty { display: none; }
+  #approvals .item { align-items: flex-start; flex-wrap: wrap; }
+  #approvals .actions { width: 100%; flex-wrap: wrap; }
+  .thumbs { display: flex; gap: 6px; margin-top: 6px; }
+  .thumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); display: block; }
+  .item .warn { color: var(--amber); font-size: 13px; }
+  dialog { width: min(560px, calc(100vw - 32px)); max-height: 80vh; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0; color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .3); }
+  dialog .panel-head { position: sticky; top: 0; background: var(--surface); }
+  dialog .panel-head .btn { margin-left: auto; }
+  #transcript { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
   @media (max-width: 1100px) {
     main { grid-template-columns: 1fr; height: auto; }
     .convo { height: 640px; }
@@ -132,190 +163,331 @@
   <div class="meta">
     <span class="hide-sm">Model <b id="model">–</b></span>
     <span class="hide-sm">Store date <b id="today">–</b></span>
-    <button class="btn" id="reset">Reset data</button>
   </div>
 </header>
 
 <main>
-  <section class="panel convo">
-    <div class="panel-head">
-      <h2>Customer chat</h2>
-      <label for="customer">Signed in as</label>
-      <select id="customer"></select>
-    </div>
-    <div id="log"></div>
-    <div id="suggest"></div>
-    <form class="composer" id="form">
-      <input id="input" autocomplete="off" placeholder="Write a message…">
-      <button class="btn primary" id="send">Send</button>
+  <section class="panel convo side">
+    <form class="signin" id="customer-signin">
+      <h2>Customer sign-in</h2>
+      <p>Chat with the support agent about your orders.</p>
+      <label id="demo-pick" hidden>Sample customer<select id="customer"></select></label>
+      <label>Email<input id="customer-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="customer-password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary">Sign in</button>
+      <div class="problem" role="alert"></div>
     </form>
-    <details class="orders" id="orders-box">
-      <summary>Orders <span class="count" id="order-count">0</span></summary>
-      <div class="table-wrap"><table><thead><tr><th>Order</th><th>Item</th><th>Status</th><th class="num">Total</th></tr></thead><tbody id="orders"></tbody></table></div>
-    </details>
+    <div class="side" id="chat" style="flex:1" hidden>
+      <div class="panel-head">
+        <h2>Customer chat</h2>
+        <span class="who-am-i" id="customer-name"></span>
+        <button class="btn" id="customer-out">Sign out</button>
+      </div>
+      <div id="log" aria-live="polite"></div>
+      <div id="suggest"></div>
+      <form class="composer" id="form">
+        <input id="input" autocomplete="off" maxlength="2000" aria-label="Message" placeholder="Write a message…">
+        <button class="btn primary" id="send" disabled>Send</button>
+      </form>
+      <details class="orders" id="orders-box">
+        <summary>Orders <span class="count" id="order-count">0</span></summary>
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Item</th><th>Status</th><th class="num">Total</th></tr></thead><tbody id="orders"></tbody></table></div>
+        <div id="photo-problem" role="alert"></div>
+      </details>
+    </div>
   </section>
 
-  <section class="ops">
-    <div class="panel metrics" id="metrics"></div>
-    <div class="two">
+  <section class="side">
+    <form class="signin panel" id="staff-signin">
+      <h2>Staff sign-in</h2>
+      <p>Review refunds, work through tickets and read the audit log.</p>
+      <label>Email<input id="staff-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="staff-password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary">Sign in</button>
+      <div class="problem" role="alert"></div>
+    </form>
+    <div class="ops-body" id="ops" hidden>
       <div class="panel">
-        <div class="panel-head"><h2>Approval queue</h2><span class="count" id="approval-count">0</span><span class="hint">Refunds over ₹5,000</span></div>
-        <div class="list" id="approvals"></div>
+        <div class="panel-head"><h2>Operations</h2><span id="ops-problem" role="alert"></span><span class="who-am-i">Updates every 4 seconds</span>
+          <button class="btn" id="reset" hidden>Reset demo data</button><button class="btn" id="staff-out">Sign out</button></div>
+        <div class="metrics" id="metrics"></div>
       </div>
-      <div class="panel">
-        <div class="panel-head"><h2>Escalations</h2><span class="count" id="ticket-count">0</span><span class="hint">Handed to a human</span></div>
-        <div class="list" id="tickets"></div>
+      <div class="two">
+        <div class="panel">
+          <div class="panel-head"><h2>Approval queue</h2><span class="count" id="approval-count">0</span></div>
+          <div class="list" id="approvals"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Open tickets</h2><span class="count" id="ticket-count">0</span></div>
+          <div class="list" id="tickets"></div>
+        </div>
       </div>
-    </div>
-    <div class="panel activity">
-      <div class="panel-head"><h2>Audit log</h2><span class="hint">Every tool call the agent makes, including blocked ones</span></div>
-      <div class="list"><table><thead><tr><th>Time</th><th>Customer</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table></div>
+      <div class="panel activity">
+        <div class="panel-head"><h2>Audit log</h2><span class="hint">Every agent and staff action, including refused ones</span></div>
+        <div class="list"><table><thead><tr><th>Time</th><th>By</th><th>Customer</th><th>Action</th><th>Result</th></tr></thead><tbody id="activity"></tbody></table></div>
+      </div>
     </div>
   </section>
 </main>
 
+<dialog id="convo-box" aria-labelledby="convo-title">
+  <div class="panel-head"><h2 id="convo-title">Conversation</h2><form method="dialog" style="margin-left:auto"><button class="btn">Close</button></form></div>
+  <div id="transcript"></div>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
-const day = (iso) => iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+const day = (iso) => iso && !isNaN(new Date(iso)) ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
 const clock = (ts) => new Date(ts.replace(" ", "T") + "Z").toLocaleTimeString("en-GB");
-const SUGGESTIONS = ["Where is my order?", "Cancel ORD-1001", "My phone from ORD-1004 stopped working, I want a refund", "I'd like to talk to a person"];
+const SUGGESTIONS = ["Where is my order?", "I want to cancel an order", "I'd like a refund", "I'd like to talk to a person"];
 const READS = new Set(["get_order", "list_orders"]);
-let sessionId = null, chatToken = 0, busy = false;
+let conversation = null, busy = false, timer = null;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const res = await fetch(path, opts);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : res.statusText), { status: res.status });
+  return data;
 }
 
-// One line describing a tool call, used in the chat and in the audit log.
-function describe(tool, input = {}, result = {}) {
+// One line describing an action, used in the chat and in the audit log.
+function describe(action, input, result) {
   const id = input.order_id || "";
-  switch (tool) {
+  switch (action) {
     case "list_orders": return "Looked up orders";
     case "get_order": return `Looked up ${id}`;
     case "cancel_order": return `Cancel ${id}`;
-    case "change_shipping_address": return `Change address on ${id}${input.pincode ? " (PIN " + input.pincode + ")" : ""}`;
-    case "reschedule_delivery": return `Reschedule ${id} to ${day(input.new_date)}`;
-    case "issue_refund": return `Refund ${inr(input.amount)} on ${id}`;
+    case "change_shipping_address": return `Change address on ${id}`;
+    case "reschedule_delivery": return `Reschedule ${id} to ${day(input.new_date) || input.new_date}`;
+    case "request_refund": return `Request ${inr(input.amount)} refund on ${id}`;
+    case "submit_photo": return `Add a photo to request #${input.approval_id}`;
+    case "require_return": return `Ask for the item back: request #${input.approval_id}, ${id}`;
+    case "record_return": return `Item received and checked: request #${input.approval_id}, ${id}`;
     case "escalate_to_human": return "Hand off to a human" + (result.ticket_id ? ` (ticket #${result.ticket_id})` : "");
-    case "supervisor_approved": return `Supervisor approved ${inr(input.amount)} refund on ${id}`;
-    case "supervisor_rejected": return `Supervisor rejected ${inr(input.amount)} refund on ${id}`;
-    default: return tool;
+    case "approve_request": case "reject_request":
+      return `${action === "approve_request" ? "Approve" : "Reject"} request #${input.approval_id}` + (id ? `: ${input.kind} of ${inr(input.amount)} on ${id}` : "");
+    case "resolve_ticket": return `Resolve ticket #${input.ticket_id}`;
+    case "staff_login": return `Staff sign-in (${input.email})`;
+    case "demo_reset": return "Reset the demo data";
+    default: return action;
   }
 }
-function badge(tool, outcome, result = {}) {
+function badge(action, outcome, result) {
   if (outcome === "policy_violation") return `<span class="badge blocked">Blocked by policy</span>`;
   if (outcome === "error") return `<span class="badge blocked">Failed</span>`;
-  if (result.status === "pending_approval") return `<span class="badge pending">Awaiting approval</span>`;
-  if (READS.has(tool)) return "";
-  if (tool === "supervisor_rejected") return `<span class="badge neutral">Rejected</span>`;
+  if (outcome === "needs_confirmation") return `<span class="badge neutral">Asked customer</span>`;
+  if (result.status === "pending_approval") return `<span class="badge pending">Sent for approval</span>`;
+  if (READS.has(action)) return `<span class="badge neutral">Read</span>`;
   return `<span class="badge done">Done</span>`;
 }
-const outcomeOf = (a) => !a.is_error ? "ok" : (a.result.error === "policy_violation" ? "policy_violation" : "error");
+const outcomeOf = (r) => r.error ? (r.error === "policy_violation" ? "policy_violation" : "error") : r.status === "needs_confirmation" ? "needs_confirmation" : "ok";
 
+/* ---------- customer side ---------- */
 function addMessage(role, text, actions = []) {
   const el = document.createElement("div");
   el.className = "msg " + role;
-  const steps = actions.length ? `<div class="steps">${actions.map((a) => {
-    const out = outcomeOf(a), why = out !== "ok" ? a.result.message : "";
+  const steps = actions.map((a) => {
+    const out = outcomeOf(a.result), why = a.result.error ? a.result.message : "";
     return `<div class="step ${READS.has(a.tool) ? "read" : ""}"><span class="what">${esc(describe(a.tool, a.input, a.result))}${why ? `<span class="why">${esc(why)}</span>` : ""}</span>${badge(a.tool, out, a.result)}</div>`;
-  }).join("")}</div>` : "";
-  el.innerHTML = `<div class="who">${role === "agent" ? "Support agent" : "Customer"}</div>${steps && role === "agent" ? steps : ""}<div class="body" style="${steps ? "margin-top:6px" : ""}">${esc(text)}</div>`;
+  }).join("");
+  // The exact terms come from the server's code, so they are shown even if the model words them badly.
+  const terms = [...new Set(actions.filter((a) => a.result.status === "needs_confirmation").map((a) => a.result.summary))];
+  el.innerHTML = `<div class="who">${role === "agent" ? "Support agent" : "You"}</div>${steps ? `<div class="steps" style="margin-bottom:6px">${steps}</div>` : ""}<div class="body">${esc(text)}</div>`
+    + terms.map((t) => `<div class="confirm"><div class="label">Waiting for your confirmation</div>${esc(t)}</div>`).join("");
   $("log").appendChild(el);
   $("log").scrollTop = $("log").scrollHeight;
-  return el;
 }
 
-async function newChat() {
-  const token = ++chatToken;
-  const { session_id } = await api("/api/session", { customer_id: $("customer").value });
-  if (token !== chatToken) return;
-  sessionId = session_id;
-  $("log").innerHTML = "";
-  const first = $("customer").selectedOptions[0].textContent.split(" ")[0];
-  addMessage("agent", `Hi ${first}, how can I help today? I can cancel orders, change delivery addresses, reschedule deliveries and process refunds.`);
-  $("suggest").style.display = "";
-  refresh();
+async function loadMe() {
+  const me = await api("/api/me");
+  $("customer-name").textContent = me.name;
+  $("order-count").textContent = me.orders.length;
+  $("orders").innerHTML = me.orders.map((o) => `<tr><td>${esc(o.id)}</td><td>${esc(o.items.map((i) => i.name + (i.qty > 1 ? ` × ${i.qty}` : "")).join(", "))}</td>
+    <td>${esc(o.status.replaceAll("_", " "))}</td><td class="num">${inr(o.total)}</td></tr>`
+    + me.claims.filter((c) => c.order_id === o.id).map(claimRow).join("")).join("");
+  if (me.claims.some((c) => waitingFor(c) === "photo")) $("orders-box").open = true;
+  return me;
+}
+
+// What a refund request is waiting for. The server enforces the same order of steps.
+const waitingFor = (c) => c.status !== "pending" ? null : c.evidence === "photo" && !c.photos ? "photo" : c.evidence === "return" && !c.returned_on ? "item" : "decision";
+function claimRow(c) {
+  const state = c.status === "approved" ? "Refunded" : c.status === "rejected" ? "Not approved"
+    : { photo: "Add a photo so we can review it", item: "We need the item back before we can decide", decision: "Being reviewed" }[waitingFor(c)];
+  const add = c.status === "pending" && c.evidence === "photo"
+    ? `<button type="button" class="btn ${c.photos ? "" : "primary"}" data-claim="${c.id}">${c.photos ? "Add another photo" : "Add photo"}</button>` : "";
+  return `<tr class="claim"><td colspan="4"><div class="line"><span><b>${inr(c.amount)} refund request</b> · ${state}</span>${add}</div></td></tr>`;
+}
+
+function addPhoto(claim) {
+  const pick = Object.assign(document.createElement("input"), { type: "file", accept: "image/jpeg,image/png" });
+  pick.onchange = async () => {
+    $("photo-problem").textContent = "";
+    const res = await fetch(`/api/claims/${claim}/photos`, { method: "POST", body: pick.files[0] }).catch(() => null);
+    if (!res?.ok) $("photo-problem").textContent = (await res?.json().catch(() => null))?.detail || "The photo wasn't sent. Please try again.";
+    await loadMe(); if (!$("ops").hidden) refresh();
+  };
+  pick.click();
+}
+
+async function openChat() {
+  const me = await loadMe();
+  $("customer-signin").hidden = true; $("chat").hidden = false;
+  $("log").innerHTML = ""; $("suggest").hidden = true;
+  $("send").disabled = true; conversation = null;
+  try {
+    conversation = (await api("/api/conversations", {})).conversation_id;
+    addMessage("agent", `Hi ${me.name.split(" ")[0]}, how can I help today? I can cancel orders, change delivery addresses, reschedule deliveries and take refund requests.`);
+    $("send").disabled = false; $("suggest").hidden = false;
+  } catch (e) { problem(e.message); }
+}
+
+function problem(text) {
+  const el = document.createElement("div");
+  el.className = "error"; el.textContent = text;
+  $("log").appendChild(el); $("log").scrollTop = $("log").scrollHeight;
 }
 
 async function send(text) {
   text = text.trim();
-  if (!text || !sessionId || busy) return;
-  busy = true; $("send").disabled = true; $("suggest").style.display = "none";
+  if (!text || !conversation || busy) return;
+  busy = true; $("send").disabled = true; $("suggest").hidden = true;
   addMessage("customer", text);
   $("input").value = "";
   const working = document.createElement("div");
   working.className = "working"; working.innerHTML = "<i></i><i></i><i></i>";
   $("log").appendChild(working); $("log").scrollTop = $("log").scrollHeight;
   try {
-    const r = await api("/api/chat", { session_id: sessionId, message: text });
+    const r = await api("/api/chat", { conversation_id: conversation, message: text });
     working.remove();
     addMessage("agent", r.reply, r.actions);
+    loadMe(); if (!$("ops").hidden) refresh();
   } catch (e) {
-    working.className = "error"; working.textContent = "Couldn't reach the agent: " + e.message;
+    working.remove();
+    if (e.status === 401) customerOut();
+    else problem(e.status === 404 ? "This conversation has ended. Sign out and in to start a new one." : "Couldn't reach the agent: " + e.message);
   }
   busy = false; $("send").disabled = false; $("input").focus();
-  refresh();
 }
 
+function customerOut() { conversation = null; $("chat").hidden = true; $("customer-signin").hidden = false; }
+
+/* ---------- staff side ---------- */
 async function refresh() {
-  const [mine, all] = await Promise.all([api("/api/state?customer_id=" + $("customer").value), api("/api/state")]);
+  let s;
+  try { s = await api("/api/ops/state"); $("ops-problem").textContent = ""; }
+  catch (e) {
+    if (e.status === 401) staffOut(); else $("ops-problem").textContent = "Not updating: " + e.message;
+    return;
+  }
+  $("staff-signin").hidden = true; $("ops").hidden = false;
+  timer ??= setInterval(refresh, 4000);
 
-  $("order-count").textContent = mine.orders.length;
-  $("orders").innerHTML = mine.orders.map((o) => `<tr><td>${o.id}</td><td>${esc(o.items.map((i) => i.name).join(", "))}</td>
-    <td>${esc(o.status.replaceAll("_", " "))}</td><td class="num">${inr(o.total)}</td></tr>`).join("");
-
-  const s = all.stats;
-  $("metrics").innerHTML = [["Actions completed", s.actions_done], ["Blocked by policy", s.blocked], ["Awaiting approval", s.pending_approvals],
-    ["Escalated", s.escalations], ["Refunded", inr(s.refunded)]]
+  $("metrics").innerHTML = [["Automatic changes", s.stats.actions_done], ["Blocked by policy", s.stats.blocked], ["Awaiting approval", s.stats.pending_approvals],
+    ["Open tickets", s.stats.open_tickets], ["Refunded", inr(s.stats.refunded)]]
     .map(([k, v]) => `<div class="metric"><div class="label">${k}</div><div class="value">${v}</div></div>`).join("");
 
-  const pending = all.approvals.filter((a) => a.status === "pending");
-  $("approval-count").textContent = pending.length;
-  $("approvals").innerHTML = pending.length ? pending.map((a) => `<div class="item">
-      <div class="main"><div class="title">${a.order_id}</div><div class="sub">${esc(a.reason)}</div></div>
+  $("approval-count").textContent = s.approvals.length;
+  redraw($("approvals"), s.approvals.map((a) => {
+    const wait = a.kind === "refund" ? waitingFor({ ...a, photos: a.photos.length }) : "decision";
+    const button = (d, label, cls = "") => `<button class="btn ${cls}" data-id="${a.id}" data-d="${d}">${label}</button>`;
+    return `<div class="item">
+      <div class="main"><div class="title">${a.kind === "cancellation" ? "Cancel" : "Refund"} ${esc(a.order_id)} · ${esc(a.customer_name)}</div>
+      <div class="sub">${esc(a.order_status.replaceAll("_", " "))}${a.delivered_on ? " " + day(a.delivered_on) : ""}, order total ${inr(a.total)}</div>
+      <div class="sub">Customer's claim, not verified: ${a.claim ? esc(a.claim.replaceAll("_", " ")) + ", " : ""}“${esc(a.reason)}”</div>
+      ${a.notes.map((n) => `<div class="warn">${esc(n)}</div>`).join("")}
+      ${a.photos.length ? `<div class="thumbs">${a.photos.map((p, i) => `<a href="/api/ops/photos/${p}" target="_blank"><img src="/api/ops/photos/${p}" alt="Customer photo ${i + 1}"></a>`).join("")}</div>
+        <div class="sub">Photos can be faked. If in doubt, ask for the item back.</div>` : ""}</div>
       <span class="amount">${inr(a.amount)}</span>
-      <div class="actions"><button class="btn" data-id="${a.id}" data-d="reject">Reject</button><button class="btn primary" data-id="${a.id}" data-d="approve">Approve</button></div>
-    </div>`).join("") : `<div class="empty">No refunds waiting for approval.</div>`;
+      <div class="actions">${{ photo: `<span class="badge pending" style="margin:auto 0">Waiting for customer's photo</span>`, item: button("item-received", "Item received and checked", "primary"),
+          decision: button("approve", "Approve", "primary") }[wait]}${button("reject", "Reject")}
+        ${a.evidence === "photo" && a.claim !== "missing_item" ? button("require-return", "Ask for item back") : ""}${chatButton(a)}</div>
+    </div>`;
+  }).join("") || `<div class="empty">Nothing waiting for approval.</div>`);
 
-  $("ticket-count").textContent = all.tickets.length;
-  $("tickets").innerHTML = all.tickets.length ? all.tickets.slice().reverse().map((t) => `<div class="item">
-      <div class="main"><div class="title">Ticket #${t.id} <span class="badge neutral">${esc(t.reason.replaceAll("_", " "))}</span></div>
-      <div class="sub">${esc(t.summary)}</div></div></div>`).join("") : `<div class="empty">No conversations handed off.</div>`;
+  // Don't redraw the tickets while someone is typing a note in one.
+  if (!$("tickets").contains(document.activeElement)) {
+    $("ticket-count").textContent = s.tickets.length;
+    $("tickets").innerHTML = s.tickets.map((t) => `<form class="item" data-id="${t.id}">
+      <div class="main"><div class="title">#${t.id} · ${esc(t.customer_name)} <span class="badge neutral">${esc(t.reason.replaceAll("_", " "))}</span></div>
+      <div class="sub">${esc(t.summary)}</div>
+      <div class="actions" style="margin-top:6px"><input name="note" required maxlength="1000" aria-label="What was done" placeholder="What was done?" style="flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px"><button class="btn">Resolve</button>${chatButton(t)}</div></div></form>`).join("")
+      || `<div class="empty">No open tickets.</div>`;
+  }
 
-  $("activity").innerHTML = all.audit_log.length ? all.audit_log.map((a) => {
-    const input = JSON.parse(a.input || "{}"), detail = JSON.parse(a.detail || "{}");
-    const note = a.outcome !== "ok" ? detail.message : (a.tool === "escalate_to_human" ? input.summary : "");
-    return `<tr><td class="time">${clock(a.created_at)}</td><td>${esc(a.customer_name)}</td>
-      <td>${esc(describe(a.tool, input, detail))}${note ? `<div class="note">${esc(note)}</div>` : ""}</td>
-      <td>${badge(a.tool, a.outcome, detail) || `<span class="badge neutral">Read</span>`}</td></tr>`;
-  }).join("") : `<tr><td colspan="4" class="empty">Tool calls appear here as the agent works.</td></tr>`;
+  $("activity").innerHTML = s.audit_log.map((a) => {
+    const note = a.outcome === "needs_confirmation" ? a.detail.summary : a.outcome !== "ok" ? a.detail.message
+      : a.action === "escalate_to_human" ? a.input.summary : a.action === "resolve_ticket" ? a.input.note : "";
+    return `<tr><td class="time">${clock(a.created_at)}</td><td>${esc(a.actor)}</td><td>${esc(a.customer_name || "–")}</td>
+      <td>${esc(describe(a.action, a.input, a.detail))}${note ? `<div class="note">${esc(note)}</div>` : ""}</td><td>${badge(a.action, a.outcome, a.detail)}</td></tr>`;
+  }).join("");
+}
+
+const chatButton = (r) => r.conversation_id ? `<button type="button" class="btn" data-chat="${esc(r.conversation_id)}">Read chat</button>` : "";
+// Leave the page alone when nothing changed, so photos don't reload and buttons don't lose focus.
+function redraw(el, html) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
+async function readChat(id) {
+  const { messages } = await api("/api/ops/conversations/" + id);
+  $("transcript").innerHTML = messages.map((m) => `<div class="msg ${m.role}"><div class="who">${m.role === "agent" ? "Support agent" : "Customer"}, ${clock(m.created_at)}</div><div class="body">${esc(m.text)}</div></div>`).join("");
+  $("convo-box").showModal();
+}
+
+function staffOut() { clearInterval(timer); timer = null; $("ops").hidden = true; $("staff-signin").hidden = false; }
+
+async function staffDo(path, body = {}) {
+  let failed = "";
+  try { await api(path, body); } catch (e) { failed = e.message; }
+  await refresh();
+  if (failed) $("ops-problem").textContent = failed;
+  if (conversation) loadMe();
+}
+
+/* ---------- wiring ---------- */
+function signIn(role, then) {
+  const form = $(role + "-signin"), out = form.querySelector(".problem");
+  form.onsubmit = async (e) => {
+    e.preventDefault(); out.textContent = "";
+    try { await api("/api/login/" + role, { email: $(role + "-email").value, password: $(role + "-password").value }); await then(); }
+    catch (err) { out.textContent = err.message; }
+  };
 }
 
 (async () => {
-  const [info, customers] = await Promise.all([api("/api/info"), api("/api/customers")]);
-  $("store").textContent = info.store;
-  $("model").textContent = info.model;
-  $("today").textContent = day(info.today);
-  $("customer").innerHTML = customers.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+  signIn("customer", openChat); signIn("staff", refresh);
+  $("customer-out").onclick = async () => { await api("/api/logout/customer", {}); customerOut(); };
+  $("staff-out").onclick = async () => { await api("/api/logout/staff", {}); staffOut(); };
   $("suggest").innerHTML = SUGGESTIONS.map((t) => `<button type="button">${esc(t)}</button>`).join("");
   $("suggest").onclick = (e) => { if (e.target.tagName === "BUTTON") send(e.target.textContent); };
   $("form").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
-  $("customer").onchange = newChat;
-  $("approvals").onclick = async (e) => {
+  $("approvals").onclick = (e) => {
     const b = e.target.closest("button[data-id]");
     if (!b) return;
-    b.disabled = true;
-    await api(`/api/approvals/${b.dataset.id}/${b.dataset.d}`, {});
-    refresh();
+    const step = ["require-return", "item-received"].includes(b.dataset.d) ? "evidence/" : "";
+    b.disabled = true; $("approvals").dataset.html = "";
+    staffDo(`/api/ops/approvals/${b.dataset.id}/${step}${b.dataset.d}`);
   };
-  $("reset").onclick = async () => { await api("/api/reset", {}); newChat(); };
-  newChat();
-  setInterval(refresh, 4000);
+  $("ops").addEventListener("click", (e) => { const b = e.target.closest("button[data-chat]"); if (b) readChat(b.dataset.chat).catch((err) => { $("ops-problem").textContent = err.message; }); });
+  $("orders").onclick = (e) => { const b = e.target.closest("button[data-claim]"); if (b) addPhoto(b.dataset.claim); };
+  $("tickets").onsubmit = (e) => {
+    e.preventDefault(); const f = e.target, note = f.note.value; document.activeElement.blur();
+    staffDo(`/api/ops/tickets/${f.dataset.id}/resolve`, { note });
+  };
+  $("reset").onclick = async () => { await staffDo("/api/ops/reset"); if (conversation) openChat(); };
+
+  const info = await api("/api/info");
+  $("store").textContent = info.store; $("model").textContent = info.model; $("today").textContent = day(info.today);
+  if (info.demo) {
+    $("reset").hidden = false; $("demo-pick").hidden = false;
+    $("customer").innerHTML = info.demo.customers.map((c) => `<option value="${esc(c.email)}">${esc(c.name)}</option>`).join("");
+    const fill = () => { $("customer-email").value = $("customer").value; };
+    $("customer").onchange = fill; fill();
+    $("customer-password").value = $("staff-password").value = info.demo.password;
+    $("staff-email").value = info.demo.staff;
+  }
+  openChat().catch(() => {}); refresh();  // still signed in from before?
 })();
 </script>
 </body>
