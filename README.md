@@ -12,7 +12,8 @@ its customers and its payments are made up: a "refund" is a row in a database.
 **Evaluation:** 49 of 52 tasks passed all three runs (pass^3 94%, Claude Haiku 5.5), with no wrong change to an
 order or refund. [Method, failures and caveats](#evaluation).
 
-**[Try it in your browser](#public-demo):** play recorded conversations with no account, or chat freely with your own AI.
+**[Try the live demo](https://resolve-support-agent.onrender.com):** play recorded conversations with no account, or chat freely with your own AI.
+It runs on a free server, so the first visit can take about a minute. [How it works](#public-demo).
 
 ![Resolve demo](docs/demo.gif)
 
@@ -201,7 +202,7 @@ The store has 9 customers and 28 orders, each on a policy rule or one of its edg
 
 ## Public demo
 
-`app/public.py` is a version of the app that anyone can open. `render.yaml` deploys it on Render's free plan
+[resolve-support-agent.onrender.com](https://resolve-support-agent.onrender.com) runs `app/public.py`, a version of the app that anyone can open. `render.yaml` deploys it on Render's free plan
 and needs no secrets.
 
 ```bash
