@@ -53,9 +53,13 @@ def test_answer_in_the_wrong_format_is_tried_again(claude):
     assert reply.text == "Hello\nthere" and reply.model_calls == 2
 
 
-def test_used_only_when_asked_for(monkeypatch):
+def test_backend_setting_picks_the_client(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/bin/claude")
     monkeypatch.setattr(config, "CLAUDE_BACKEND", "cli")
     assert isinstance(make_client(), claude_cli.ClaudeCliClient)
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    with pytest.raises(ValueError, match="isn't installed"):
+        make_client()
     monkeypatch.setattr(config, "CLAUDE_BACKEND", "api")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     assert not isinstance(make_client(), claude_cli.ClaudeCliClient)

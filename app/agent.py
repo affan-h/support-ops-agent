@@ -11,6 +11,7 @@ empty responses, and API or network failures halfway through a turn.
 
 import json
 import logging
+import shutil
 import time
 from dataclasses import dataclass, field
 
@@ -34,9 +35,11 @@ TOOL_PARAMS = [{"name": t["name"], "description": t["description"], "input_schem
 
 
 def make_client(patient: bool = False) -> anthropic.Anthropic | ClaudeCliClient:
-    """The Claude client. The SDK finds the credentials itself and retries rate limits, 5xx and timeouts
+    """The Claude client. With the API, the SDK finds the credentials itself and retries rate limits, 5xx and timeouts
     with backoff. A customer is waiting, so it gives up after a few seconds; the evals are patient."""
     if config.CLAUDE_BACKEND == "cli":
+        if not shutil.which("claude"):
+            raise ValueError("the `claude` command isn't installed. Install Claude Code and sign in, or set CLAUDE_BACKEND=api.")
         return ClaudeCliClient()
     client = anthropic.Anthropic(timeout=config.MODEL_TIMEOUT_S, max_retries=6 if patient else 2)
     if not (client.api_key or client.auth_token or client.credentials):

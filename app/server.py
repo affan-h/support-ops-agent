@@ -123,7 +123,7 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
     def start(cid: CustomerId):
         try:
             agent = SupportAgent(conn, cid, client=client)
-        except ValueError as e:  # there are no Claude credentials
+        except ValueError as e:  # Claude isn't set up
             raise HTTPException(503, f"The agent isn't configured: {e}")
         now = time.time()
         for key in [k for k, c in list(conversations.items()) if now - c.last_used > IDLE_S]:

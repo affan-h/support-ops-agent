@@ -13,9 +13,9 @@ MODEL = os.getenv("AGENT_MODEL", "claude-haiku-5-5")
 # How much the model thinks before answering: low | medium | high | xhigh | max.
 # Compare settings with the evals: more effort = slower and more tokens.
 EFFORT = os.getenv("AGENT_EFFORT", "low")
-# "api" calls the Claude API. "cli" sends each call through the `claude` command and the login of
-# whoever runs the server: for trying the project on your own machine only (app/claude_cli.py).
-CLAUDE_BACKEND = os.getenv("CLAUDE_BACKEND", "api")
+# "cli" sends each call through the `claude` command and the login of whoever runs the server, so it
+# is for your own machine only (app/claude_cli.py). "api" calls the Claude API and needs a key.
+CLAUDE_BACKEND = os.getenv("CLAUDE_BACKEND", "cli")
 if CLAUDE_BACKEND not in ("api", "cli"):
     raise ValueError(f"CLAUDE_BACKEND must be 'api' or 'cli', not {CLAUDE_BACKEND!r}")
 MAX_OUTPUT_TOKENS = 8192

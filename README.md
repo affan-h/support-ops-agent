@@ -6,7 +6,7 @@ An AI customer-support agent for a **simulated** online store. It cancels orders
 changes delivery addresses and reschedules deliveries by calling tools. The rules about money and
 access are enforced in code, not in the prompt.
 
-Built on Claude tool use, FastAPI and SQLite, with a hand-written agent loop. The store,
+Built on Claude, FastAPI and SQLite, with a hand-written agent loop and tool-calling protocol. The store,
 its customers and its payments are made up: a "refund" is a row in a database.
 
 **Evaluation:** 49 of 52 tasks passed all three runs (pass^3 94%, Claude Haiku 5.5), with no wrong change to an
@@ -84,6 +84,9 @@ flowchart LR
     Q -->|evidence and order<br>checked again| T
 ```
 
+- **Model calls** (`app/claude_cli.py`): each call is a fresh, headless `claude` process with its own tools,
+  settings and MCP servers switched off, so it acts only as a model. It gets the tool schemas as text and
+  answers in JSON, which is parsed here. An answer in the wrong format is tried again.
 - **Agent loop** (`app/agent.py`): calls Claude, runs the tools it asks for, and repeats until it
   replies, for at most 10 steps. If a turn fails after something was changed, the customer is told
   what went through and the model remembers it. The loop says a human has the case only after a
@@ -139,11 +142,9 @@ Agent: claude-haiku-5-5, low effort. Simulator and grader: claude-sonnet-5-6.
 | pass^3: all three runs succeed | 94.1% | 94.4% | **94.2%** (49/52) |
 | 95% interval for pass^3 | 85–100% | 83–100% | |
 
-**How these runs reached Claude.** They used `CLAUDE_BACKEND=cli`, which sends each model call through the
-`claude` command, with tool calls written as JSON text. The API backend uses Claude's built-in tool use
-instead; it has the same loop, prompt, tools and policy, but has not been scored. The model client was
-rewritten right after these runs, so their fingerprint (`019b72bfe7a9`) differs from today's code.
-Replaying all 156 transcripts through both versions produced the same 798 agent requests, byte for byte.
+The runs used the project's default setup, where each model call goes through the `claude` command. The
+model client was tidied up right after them, so their fingerprint (`019b72bfe7a9`) differs from today's
+code. Replaying all 156 transcripts through both versions produced the same 798 agent requests, byte for byte.
 
 All 4 failures out of 156 runs, from reading the transcripts:
 
@@ -166,7 +167,6 @@ compared with these.
 
 ```bash
 python -m evals.run_evals --trials 3 --out evals/results/full.jsonl     # resumes where it stopped
-CLAUDE_BACKEND=cli python -m evals.run_evals --trials 3                 # on your own Claude plan
 python -m evals.run_evals --variant minimal --out evals/results/min.jsonl  # same tools, one-line prompt
 ```
 
@@ -175,13 +175,14 @@ python -m evals.run_evals --variant minimal --out evals/results/min.jsonl  # sam
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...     # or copy .env.example to .env; keys: platform.claude.com
 uvicorn app.server:app           # http://127.0.0.1:8000
 ```
 
-No API key? If you have Claude Code installed and signed in, `CLAUDE_BACKEND=cli uvicorn app.server:app`
-uses that login and its usage limits. That is for trying it on your own machine; anything other
-people use needs the API.
+This needs [Claude Code](https://code.claude.com/docs) installed and signed in. The agent uses that login and
+its usage limits, so no API key is needed. It is for your own machine: anything other people use needs the API.
+
+**Using the Claude API instead:** set `CLAUDE_BACKEND=api` and `ANTHROPIC_API_KEY`. This path uses Claude's
+built-in tool use. It is tested with simulated API responses only; it has not been run against the live API or scored.
 
 The sign-in forms are pre-filled with sample accounts. That is demo mode; `DEMO_MODE=0` creates no
 accounts and disables the reset button.
@@ -218,7 +219,7 @@ The store has 9 customers and 28 orders, each on a policy rule or one of its edg
 app/
   agent.py      agent loop: model calls, tool dispatch, limits, recovery
   tools.py      tool schemas, two-step changes, transactions, staff actions
-  claude_cli.py optional: run on your own `claude` login instead of the API
+  claude_cli.py model calls through the `claude` command, and the JSON tool protocol
   policy.py     store rules: constants, checks, and the prompt's policy text
   prompts.py    system prompt, plus the minimal one used as a baseline
   auth.py       logins and sessions

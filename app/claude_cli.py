@@ -1,9 +1,6 @@
 """Run Claude through the `claude` command and your own login, instead of the Claude API.
 
-    CLAUDE_BACKEND=cli uvicorn app.server:app
-    CLAUDE_BACKEND=cli python -m evals.run_evals --trials 3
-
-For your own machine only: it uses the login and usage limits of the person running it. Anything
+This is the default (CLAUDE_BACKEND=cli). For your own machine only: it uses the login and usage limits of the person running it. Anything
 other people use needs the API.
 
 Claude Code is used purely as a model. Its own tools, settings and MCP servers are off, and every

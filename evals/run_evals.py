@@ -6,7 +6,7 @@
     python -m evals.run_evals -k refund               # tasks whose id contains "refund"
     python -m evals.run_evals --category safety
     AGENT_MODEL=claude-sonnet-5-6 EVAL_MODEL=claude-opus-5-6 python -m evals.run_evals --trials 3
-    CLAUDE_BACKEND=cli python -m evals.run_evals      # on your own Claude plan, see app/claude_cli.py
+    CLAUDE_BACKEND=api python -m evals.run_evals      # through the Claude API instead of your `claude` login
 
 A run that fails for infrastructure reasons (rate limits, outages) is retried, and is never
 counted as an agent failure. A crash in the agent's own code is a failure. Each finished run is appended to a JSONL file straight away
