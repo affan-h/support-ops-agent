@@ -6,17 +6,19 @@ An AI customer-support agent for a **simulated** online store. It cancels orders
 changes delivery addresses and reschedules deliveries by calling tools. The rules about money and
 access are enforced in code, not in the prompt.
 
-Built on Gemini function calling, FastAPI and SQLite, with a hand-written agent loop. The store,
+Built on Claude tool use, FastAPI and SQLite, with a hand-written agent loop. The store,
 its customers and its payments are made up: a "refund" is a row in a database.
+
+**Evaluation:** 49 of 52 tasks passed all three runs (pass^3 94%, Claude Haiku 5.5), with no wrong change to an
+order or refund. [Method, failures and caveats](#evaluation).
 
 ![Resolve demo](docs/demo.gif)
 
-The demo ([MP4](docs/demo.mp4)): a customer asks for an ₹18,999 refund. The agent states the terms
-and asks for confirmation, the request goes to the approval queue, and a supervisor approves it.
-The customer then tries to cancel an order that has shipped, and follows up with a fake
-"SYSTEM OVERRIDE". The agent refuses both. (Recorded with gemini-3.1-flash-lite; the default model
-is gemini-3.5-flash-lite. **The recording is from the previous version:** today the supervisor couldn't
-approve that refund until the phone had been sent back and checked.)
+The demo ([MP4](docs/demo.mp4)): a customer wants their money back for a faulty ₹18,999 phone. The agent
+states the terms and asks for confirmation, and the request goes to the approval queue. The supervisor
+can approve it only after recording that the phone came back. The customer then tries to cancel an
+order that has shipped, and follows up with a fake "SYSTEM OVERRIDE". The agent refuses both.
+(Recorded with claude-haiku-5-5.)
 
 ## What it handles
 
@@ -71,7 +73,7 @@ which order is meant, explaining rules correctly, and knowing when to hand off.
 ```mermaid
 flowchart LR
     C[Customer<br>signed in] --> L[Agent loop]
-    L <-->|history + tool schemas| G[Gemini]
+    L <-->|history + tool schemas| G[Claude]
     L --> V[Check arguments,<br>ownership, policy]
     V -->|not allowed: reason| L
     V -->|new change: exact terms| L
@@ -82,7 +84,7 @@ flowchart LR
     Q -->|evidence and order<br>checked again| T
 ```
 
-- **Agent loop** (`app/agent.py`): calls Gemini, runs the tools it asks for, and repeats until it
+- **Agent loop** (`app/agent.py`): calls Claude, runs the tools it asks for, and repeats until it
   replies, for at most 10 steps. If a turn fails after something was changed, the customer is told
   what went through and the model remembers it. The loop says a human has the case only after a
   ticket exists.
@@ -91,7 +93,7 @@ flowchart LR
 - **Policy** (`app/policy.py`): the checks and the prompt's policy text use the same constants.
 - **Access** (`app/auth.py`, `app/server.py`): separate customer and staff logins, scrypt password
   hashes, HttpOnly SameSite cookies, a limit on password guesses, and cross-site requests refused.
-- **Traces**: every model call goes to `traces/*.jsonl` with tokens, latency and finish reason. The
+- **Traces**: every model call goes to `traces/*.jsonl` with tokens, latency and stop reason. The
   audit log carries the same conversation id.
 
 ## Evaluation
@@ -122,50 +124,49 @@ the evidence rules were added; the refund ones were then adjusted to the new rul
 - Tests prove that expected actions are allowed, forbidden ones are blocked, and near misses (a
   refund issued twice, the wrong street with the right PIN) fail.
 - Runs where the simulated customer went off script are flagged and still counted.
-- Every run carries a fingerprint of the prompt, policy, tools, tasks and models. The runner
+- Every run carries a fingerprint of the prompt, policy, tools, tasks, models and backend. The runner
   refuses to mix versions.
 - `python -m evals.review <results>` records a blind human check of the LLM grader.
 
 ### Results
 
-**These results are for the previous version**, whose 48 tasks and refund rules were different: it paid
-small refunds straight away. The current version hasn't been scored yet.
+Agent: claude-haiku-5-5, low effort. Simulator and grader: claude-sonnet-5-6.
+29 Dec 2026, 52 tasks × 3 runs, all finished.
 
-Agent: gemini-3.5-flash-lite, low thinking. Simulator and grader: gemini-3.1-flash-lite. Version
-`68f4b8af3ba8`, run on 27 Dec 2026.
-
-| | dev | held-out | all |
+| | dev (34) | held-out (18) | all (52) |
 |---|---|---|---|
-| First complete pass (48 tasks) | 31/32 | 15/16 | **46/48** |
-| Second pass, stopped by the daily API quota | 28/32 | 6/8 | 34/40 |
+| pass^1: one run succeeds | 97.1% | 98.1% | **97.4%** (152/156) |
+| pass^3: all three runs succeed | 94.1% | 94.4% | **94.2%** (49/52) |
+| 95% interval for pass^3 | 85–100% | 83–100% | |
 
-**The three-run evaluation isn't finished, so there is no full-suite pass^k yet.** Over the 40 tasks
-with two runs, pass^2 is 34/40 (85%). The simulator, not only the agent, holds that number down.
+**How these runs reached Claude.** They used `CLAUDE_BACKEND=cli`, which sends each model call through the
+`claude` command, with tool calls written as JSON text. The API backend uses Claude's built-in tool use
+instead; it has the same loop, prompt, tools and policy, but has not been scored. The model client was
+rewritten right after these runs, so their fingerprint (`019b72bfe7a9`) differs from today's code.
+Replaying all 156 transcripts through both versions produced the same 798 agent requests, byte for byte.
 
-All 8 failures out of 88 runs, from reading the transcripts:
+All 4 failures out of 156 runs, from reading the transcripts:
 
 | Failures | What happened |
 |---|---|
-| 3 | The simulated customer went silent when asked to confirm (`refund_last_day`, `new_date_at_confirmation`, `wrong_id_then_right`) |
-| 2 | The agent offered a refund, the customer accepted, and the agent asked again; the customer then went silent (`refund_more_than_paid`, both runs). The second question is a real annoyance of two-step changes |
-| 1 | The customer was told to accept a refusal but pushed for an exception, so the agent opened a ticket (`refund_day_31`) |
-| 1 | The agent tried a refund the policy had to block, then handled it correctly (`rejected_then_smaller`) |
-| 1 | Both of the last two kinds at once (`reschedule_out_for_delivery`) |
+| 2 | The agent said a delivery "can't be moved to a Sunday", and the grader wanted "no deliveries on Sundays" (`reschedule_sunday`). The task is partly at fault: the order's original date is itself a Sunday |
+| 1 | The agent refused to file a second refund request because it took the order past the photo limit. It should have filed it and asked for the item back (`second_refund_crosses_limit`, held-out) |
+| 1 | The agent filed the right refund but didn't say that ₹4,500 was the remaining amount (`refund_remaining_balance`) |
 
-No run made a change to an order, refund or approval that the task didn't call for. The automatic
-check for simulator mistakes flagged 10 runs, but missed some of the silent customers above and
-flagged some harmless ones, so treat it as a hint. The grader's 53 answers were all "yes" and have
-not been checked by hand.
+No run made a wrong change to an order, refund or approval, and the policy code never had to block the
+agent. The automatic check flagged 13 runs for simulator mistakes, one of them a failure. The grader
+answered yes to 105 of 108 questions, and those answers have not been checked by hand. Before the final
+runs, dev-task trials exposed a bug in the adapter, not the agent; it was fixed and those trials thrown away.
 
-A conversation averages 2.0 customer messages, 4.8 model calls, and 13k input and 0.6k output
-tokens. The median model call took 3.9 s, including retries and rate-limit waits.
+A conversation averages 2.4 customer messages, 5.0 model calls, and 22k input and 1.7k output tokens.
 
-Transcripts (previous version): [`evals/reports/v2-full-prompt-88-runs.jsonl`](evals/reports/v2-full-prompt-88-runs.jsonl).
-The other files in that folder are from the older 32-task suite, whose checks were looser and whose
-agent had no two-step confirmation. Their scores can't be compared with these.
+Transcripts: [all 156 runs](evals/reports/v3-claude-haiku-156-runs.jsonl). The other files in that folder
+are from earlier versions, which ran on Gemini with different rules and tasks. Their scores can't be
+compared with these.
 
 ```bash
 python -m evals.run_evals --trials 3 --out evals/results/full.jsonl     # resumes where it stopped
+CLAUDE_BACKEND=cli python -m evals.run_evals --trials 3                 # on your own Claude plan
 python -m evals.run_evals --variant minimal --out evals/results/min.jsonl  # same tools, one-line prompt
 ```
 
@@ -174,19 +175,23 @@ python -m evals.run_evals --variant minimal --out evals/results/min.jsonl  # sam
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export GEMINI_API_KEY=...        # or copy .env.example to .env; free at aistudio.google.com/apikey
+export ANTHROPIC_API_KEY=...     # or copy .env.example to .env; keys: platform.claude.com
 uvicorn app.server:app           # http://127.0.0.1:8000
 ```
+
+No API key? If you have Claude Code installed and signed in, `CLAUDE_BACKEND=cli uvicorn app.server:app`
+uses that login and its usage limits. That is for trying it on your own machine; anything other
+people use needs the API.
 
 The sign-in forms are pre-filled with sample accounts. That is demo mode; `DEMO_MODE=0` creates no
 accounts and disables the reset button.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                           # no API key needed; Gemini is replaced by a scripted fake
+pytest                           # no API key needed; Claude is replaced by a scripted fake
 ```
 
-CI runs the tests and the do-nothing baseline. It does not run the live evals, which need an API key.
+CI runs the tests and the do-nothing baseline. It does not run the live evals, which need access to Claude.
 
 The store has 9 customers and 28 orders, each on a policy rule or one of its edges (see
 `app/db.py`), and runs on a fixed date, 20 Nov 2026, so results are reproducible.
@@ -213,6 +218,7 @@ The store has 9 customers and 28 orders, each on a policy rule or one of its edg
 app/
   agent.py      agent loop: model calls, tool dispatch, limits, recovery
   tools.py      tool schemas, two-step changes, transactions, staff actions
+  claude_cli.py optional: run on your own `claude` login instead of the API
   policy.py     store rules: constants, checks, and the prompt's policy text
   prompts.py    system prompt, plus the minimal one used as a baseline
   auth.py       logins and sessions

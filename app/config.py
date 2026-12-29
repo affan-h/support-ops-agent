@@ -8,17 +8,21 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # --- Model settings -------------------------------------------------------
-# Any Gemini model with function calling works. gemini-3.5-flash-lite has a generous
-# free tier; try gemini-3.8-flash for a stronger (but rate-limited on free tier) model.
-MODEL = os.getenv("AGENT_MODEL", "gemini-3.5-flash-lite")
-# How hard the model thinks before answering: minimal | low | medium | high.
-# Compare settings with the evals: more thinking = slower and more tokens.
-THINKING_LEVEL = os.getenv("AGENT_THINKING", "low")
+# Claude Haiku is fast and cheap, and is the model the published eval score belongs to.
+MODEL = os.getenv("AGENT_MODEL", "claude-haiku-5-5")
+# How much the model thinks before answering: low | medium | high | xhigh | max.
+# Compare settings with the evals: more effort = slower and more tokens.
+EFFORT = os.getenv("AGENT_EFFORT", "low")
+# "api" calls the Claude API. "cli" sends each call through the `claude` command and the login of
+# whoever runs the server: for trying the project on your own machine only (app/claude_cli.py).
+CLAUDE_BACKEND = os.getenv("CLAUDE_BACKEND", "api")
+if CLAUDE_BACKEND not in ("api", "cli"):
+    raise ValueError(f"CLAUDE_BACKEND must be 'api' or 'cli', not {CLAUDE_BACKEND!r}")
 MAX_OUTPUT_TOKENS = 8192
 MODEL_TIMEOUT_S = 30  # per request, before the client retries
 # Model for the eval's simulated customer and grader. Not the agent's model, so the agent
-# isn't graded by itself; a larger model would be better still, if your quota allows one.
-EVAL_MODEL = os.getenv("EVAL_MODEL", "gemini-3.1-flash-lite")
+# isn't graded by itself, and a stronger one.
+EVAL_MODEL = os.getenv("EVAL_MODEL", "claude-sonnet-5-6")
 # Hard cap on model calls per customer message, so a confused agent can't loop forever.
 MAX_AGENT_STEPS = 10
 

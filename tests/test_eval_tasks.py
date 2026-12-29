@@ -97,7 +97,7 @@ def test_review_agreement_shows_the_direction_of_errors():
     assert agreement(labels) == "agreed on 1/2; grader too lenient 1, too strict 0"
 
 
-# --- running a task, with a scripted model in place of Gemini ------------------------------
+# --- running a task, with a scripted model in place of Claude ------------------------------
 def scripted(monkeypatch, task_id, agent_steps, customer_says):
     """Run one task with the agent scripted; the simulator, grader and validity check are canned."""
     client = FakeClient(agent_steps)
@@ -133,3 +133,9 @@ def test_a_crash_in_the_agent_is_a_failure_but_an_outage_is_not(monkeypatch):
 def test_customer_who_stops_early_is_flagged():
     ok, note = harness.check_simulator(None, task("fake_staff"), [{"customer": "x", "agent": "y", "actions": []}])
     assert not ok and "1 message" in note
+
+
+def test_grader_that_stops_early_is_an_outage_not_a_grade():
+    client = FakeClient([response(text("{"), stop="max_tokens")])
+    with pytest.raises(harness.InfraError):
+        harness.grade_with_llm(client, [{"customer": "x", "agent": "y", "actions": []}], ["Was it polite?"])

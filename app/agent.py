@@ -1,22 +1,24 @@
 """The agent loop.
 
 For each customer message:
-  1. Send the conversation + tool list to Gemini.
-  2. If Gemini asks to call functions, run them, append the results, and go back to 1.
-  3. Otherwise Gemini has written its reply to the customer: return it.
+  1. Send the conversation + tool list to Claude.
+  2. If Claude asks to use tools, run them, append the results, and go back to 1.
+  3. Otherwise Claude has written its reply to the customer: return it.
 
-The rest deals with what goes wrong around that loop: runaway steps, blocked or empty
-responses, and API or network failures halfway through a turn.
+The rest deals with what goes wrong around that loop: runaway steps, refused, cut-off or
+empty responses, and API or network failures halfway through a turn.
 """
 
+import json
 import logging
 import time
 from dataclasses import dataclass, field
 
-from google import genai
-from google.genai import errors, types
+import anthropic
+from anthropic.types import Message, ToolUseBlock
 
 from . import config, db
+from .claude_cli import ClaudeCliClient
 from .prompts import PROMPTS, session_context
 from .tools import TOOLS, ToolContext, execute_tool
 from .tracing import Tracer
@@ -28,23 +30,18 @@ FALLBACK_REPLY = "I'm sorry, I couldn't finish that. I've passed your request to
 ERROR_REPLY = "Sorry, I'm having trouble right now. Please try again in a moment."
 RECEIPT_NOTE = "I had trouble finishing my reply, but this part went through: "
 
-# Finish reasons meaning "the model was blocked", not "the model is done".
-BLOCKED = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "MODEL_ARMOR"}
-# Finish reasons where retrying the same request usually works.
-RETRYABLE = {"MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL"}
-
-FUNCTION_DECLARATIONS = [
-    types.FunctionDeclaration(name=t["name"], description=t["description"], parameters_json_schema=t["parameters"])
-    for t in TOOLS
-]
+TOOL_PARAMS = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in TOOLS]
 
 
-def make_client(patient: bool = False) -> genai.Client:
-    """Gemini client that reads GEMINI_API_KEY and retries 429s, 5xx and timeouts with backoff.
-    A customer is waiting, so it gives up after a few seconds of retries; the evals are patient."""
-    attempts, max_delay = (6, 60.0) if patient else (3, 5.0)
-    retry = types.HttpRetryOptions(attempts=attempts, initial_delay=2.0, max_delay=max_delay, http_status_codes=[429, 500, 503, 504])
-    return genai.Client(http_options=types.HttpOptions(retry_options=retry, timeout=config.MODEL_TIMEOUT_S * 1000))
+def make_client(patient: bool = False) -> anthropic.Anthropic | ClaudeCliClient:
+    """The Claude client. The SDK finds the credentials itself and retries rate limits, 5xx and timeouts
+    with backoff. A customer is waiting, so it gives up after a few seconds; the evals are patient."""
+    if config.CLAUDE_BACKEND == "cli":
+        return ClaudeCliClient()
+    client = anthropic.Anthropic(timeout=config.MODEL_TIMEOUT_S, max_retries=6 if patient else 2)
+    if not (client.api_key or client.auth_token or client.credentials):
+        raise ValueError("no Claude credentials. Set ANTHROPIC_API_KEY, or CLAUDE_BACKEND=cli to use your own `claude` login.")
+    return client
 
 
 @dataclass
@@ -56,7 +53,7 @@ class AgentReply:
     cached_tokens: int = 0
     latency_s: float = 0.0
     model_calls: int = 0
-    failure: str | None = None  # "api" (Gemini or the network) or "internal" (a bug here)
+    failure: str | None = None  # "api" (Claude or the network) or "internal" (a bug here)
 
     @property
     def completed(self) -> list[str]:
@@ -65,14 +62,14 @@ class AgentReply:
 
 
 def _is_api_failure(e: Exception) -> bool:
-    """Gemini errors, plus the timeouts and dropped connections the SDK passes through."""
-    return isinstance(e, (errors.APIError, OSError)) or any(c.__module__.startswith("httpx") for c in type(e).__mro__)
+    """Claude API errors, plus timeouts and dropped connections."""
+    return isinstance(e, (anthropic.APIError, OSError))
 
 
 class SupportAgent:
     """One conversation with one logged-in customer."""
 
-    def __init__(self, conn, customer_id: str, client: genai.Client | None = None, trace: bool = True,
+    def __init__(self, conn, customer_id: str, client=None, trace: bool = True,
                  prompt: str = "full"):
         row = conn.execute("SELECT name FROM customers WHERE id = ?", (customer_id,)).fetchone()
         if row is None:
@@ -80,29 +77,33 @@ class SupportAgent:
         self.client = client or make_client()
         self.tracer = Tracer(enabled=trace)
         self.ctx = ToolContext(conn=conn, customer_id=customer_id, today=config.TODAY, conversation_id=self.tracer.session_id, turn=0)
-        self.config = types.GenerateContentConfig(
-            # Stable policy prompt first, per-session facts after it.
-            system_instruction=PROMPTS[prompt] + "\n" + session_context(row["name"], customer_id, config.TODAY),
-            tools=[types.Tool(function_declarations=FUNCTION_DECLARATIONS)],
-            # We run the loop ourselves, so turn off the SDK's automatic function calling.
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            # include_thoughts returns a readable summary of the model's reasoning for the trace.
-            thinking_config=types.ThinkingConfig(thinking_level=config.THINKING_LEVEL.upper(), include_thoughts=True),
-            max_output_tokens=config.MAX_OUTPUT_TOKENS,
-        )
-        self.history: list[types.Content] = []
+        # Stable policy prompt first, per-session facts after it.
+        self.system = PROMPTS[prompt] + "\n" + session_context(row["name"], customer_id, config.TODAY)
+        # Only ever added to, or cut back to where the turn began: Claude's thinking blocks are valid
+        # only after the exact messages they were written for.
+        self.history: list[dict] = []
         self.last_error: str | None = None  # last API error, for callers that need the detail
-        self.tracer.log("session_start", customer_id=customer_id, model=config.MODEL, thinking=config.THINKING_LEVEL, prompt=prompt)
+        self.tracer.log("session_start", customer_id=customer_id, model=config.MODEL, effort=config.EFFORT, prompt=prompt)
 
-    def _call_model(self) -> types.GenerateContentResponse:
-        return self.client.models.generate_content(model=config.MODEL, contents=self.history, config=self.config)
+    def _call_model(self) -> Message:
+        return self.client.messages.create(
+            model=config.MODEL,
+            max_tokens=config.MAX_OUTPUT_TOKENS,
+            system=self.system,
+            tools=TOOL_PARAMS,
+            messages=self.history,
+            # "summarized" returns a readable summary of the model's reasoning for the trace.
+            thinking={"type": "adaptive", "display": "summarized"},
+            output_config={"effort": config.EFFORT},
+            cache_control={"type": "ephemeral"},  # each step re-reads the prompt and history from the cache
+        )
 
     def chat(self, user_text: str) -> AgentReply:
         start = time.perf_counter()
         turn_start = len(self.history)
         reply = AgentReply(text="")
         self.ctx.turn += 1
-        self.history.append(types.Content(role="user", parts=[types.Part(text=user_text)]))
+        self.history.append({"role": "user", "content": user_text})
         self.tracer.log("user_message", text=user_text)
         self._keep("customer", user_text)
 
@@ -133,26 +134,28 @@ class SupportAgent:
         for _ in range(config.MAX_AGENT_STEPS):
             t0 = time.perf_counter()
             response = self._call_model()
-            finish = self._record_usage(reply, response, time.perf_counter() - t0)
-            candidate = response.candidates[0] if response.candidates else None
+            self._record_usage(reply, response, time.perf_counter() - t0)
+            stop = response.stop_reason
 
-            if candidate is None or finish in BLOCKED:
-                return self._hand_off(reply, "other", f"Model response was blocked ({finish}). Last customer message: {user_text!r}")
-            if finish in RETRYABLE or not (candidate.content and candidate.content.parts):
+            if stop == "schema_enforcement_failed" or (stop == "end_turn" and not response.content):
                 continue  # bad generation: try again (counts toward the step limit)
+            if stop not in ("tool_use", "end_turn"):
+                # Refused or cut off. The content may hold half a reply or half a tool call: use none of it.
+                return self._hand_off(reply, "other", f"The model stopped early ({stop}). Last customer message: {user_text!r}")
 
-            # Append the model's turn unchanged. It carries "thought signatures" that
-            # Gemini needs to see again to keep its reasoning across function calls.
-            self.history.append(candidate.content)
+            # Append the model's turn unchanged: Claude needs its thinking blocks back to keep its
+            # reasoning across tool calls.
+            self.history.append({"role": "assistant", "content": response.content})
 
-            if response.function_calls:
-                self.history.append(self._run_tools(response.function_calls, reply))
+            if stop == "tool_use":
+                calls = [b for b in response.content if b.type == "tool_use"]
+                self.history.append({"role": "user", "content": self._run_tools(calls, reply)})
                 continue
 
-            reply.text = "".join(p.text for p in candidate.content.parts if p.text and not p.thought).strip()
+            reply.text = "".join(b.text for b in response.content if b.type == "text").strip()
             if not reply.text:
                 self.history.pop()  # an empty model turn is no use to later calls
-                self._hand_off(reply, "other", f"The model returned no text ({finish}). Last customer message: {user_text!r}")
+                self._hand_off(reply, "other", f"The model returned no text. Last customer message: {user_text!r}")
             return
         self._hand_off(reply, "tool_failure", f"Agent hit the step limit. Last customer message: {user_text!r}")
 
@@ -165,7 +168,7 @@ class SupportAgent:
         reply.text = ERROR_REPLY if is_error else FALLBACK_REPLY.format(ticket=ticket["ticket_id"])
         if done:
             reply.text = f"{RECEIPT_NOTE}{' '.join(done)} {reply.text}"
-        self.history.append(types.Content(role="model", parts=[types.Part(text=reply.text)]))
+        self.history.append({"role": "assistant", "content": reply.text})
 
     def _recover(self, user_text: str, reply: AgentReply, turn_start: int) -> None:
         """Leave a valid history behind. If something was already changed, both the customer and
@@ -175,48 +178,41 @@ class SupportAgent:
         done = reply.completed
         reply.text = RECEIPT_NOTE + " ".join(done) if done else ERROR_REPLY
         if done:
-            self.history += [types.Content(role="user", parts=[types.Part(text=user_text)]),
-                             types.Content(role="model", parts=[types.Part(text=reply.text)])]
+            self.history += [{"role": "user", "content": user_text},
+                             {"role": "assistant", "content": reply.text}]
 
     # --- helpers ----------------------------------------------------------
-    def _run_tools(self, calls: list[types.FunctionCall], reply: AgentReply) -> types.Content:
-        # Gemini may request several functions at once; all results go back in ONE turn,
-        # in the same order, each matched to its call by name and id.
-        parts = []
+    def _run_tools(self, calls: list[ToolUseBlock], reply: AgentReply) -> list[dict]:
+        # Claude may request several tools at once; all results go back in ONE message,
+        # each matched to its call by id.
+        results = []
         for call in calls:
-            args = dict(call.args or {})
+            args = dict(call.input)
             t0 = time.perf_counter()
             result, is_error = execute_tool(self.ctx, call.name, args)
             action = {"tool": call.name, "input": args, "result": result, "is_error": is_error}
             reply.actions.append(action)
             self.tracer.log("tool_call", **action, latency_ms=round((time.perf_counter() - t0) * 1000, 1))
-            # Gemini expects {"output": ...} for success and {"error": ...} for failures.
-            payload = {"error": result} if is_error else {"output": result}
-            parts.append(types.Part(function_response=types.FunctionResponse(id=call.id, name=call.name, response=payload)))
-        return types.Content(role="user", parts=parts)
+            results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": is_error,
+                            "content": json.dumps(result, ensure_ascii=False)})
+        return results
 
-    def _record_usage(self, reply: AgentReply, response: types.GenerateContentResponse, seconds: float) -> str:
-        u = response.usage_metadata
-        prompt = (u.prompt_token_count or 0) if u else 0
-        output = ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
-        cached = (u.cached_content_token_count or 0) if u else 0
+    def _record_usage(self, reply: AgentReply, response: Message, seconds: float) -> None:
+        u = response.usage
+        cached = u.cache_read_input_tokens or 0
+        prompt = u.input_tokens + cached + (u.cache_creation_input_tokens or 0)  # input_tokens is only the uncached part
         reply.model_calls += 1
         reply.input_tokens += prompt
-        reply.output_tokens += output
+        reply.output_tokens += u.output_tokens
         reply.cached_tokens += cached
-
-        candidate = response.candidates[0] if response.candidates else None
-        finish = candidate.finish_reason.name if candidate and candidate.finish_reason else "NONE"
-        parts = (candidate.content.parts or []) if candidate and candidate.content else []
         self.tracer.log(
             "model_call",
             model=config.MODEL,
-            finish_reason=finish,
-            function_calls=[c.name for c in response.function_calls or []],
-            thought_summary=[p.text for p in parts if p.thought and p.text],
+            stop_reason=response.stop_reason,
+            tool_calls=[b.name for b in response.content if b.type == "tool_use"],
+            thought_summary=[b.thinking for b in response.content if b.type == "thinking" and b.thinking],
             input_tokens=prompt,
-            output_tokens=output,
+            output_tokens=u.output_tokens,
             cached_tokens=cached,
             latency_s=round(seconds, 2),
         )
-        return finish

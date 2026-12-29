@@ -1,4 +1,4 @@
-"""Record docs/demo.gif by driving the real web UI (live Gemini calls).
+"""Record docs/demo.gif by driving the real web UI (live Claude calls).
 
     uvicorn app.server:app --port 8765 &
     pip install playwright imageio-ffmpeg && playwright install chromium
@@ -60,8 +60,8 @@ def main() -> None:
         browser.close()
 
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-    # 1.5x speed, 10 fps, 1200 px wide, with a generated palette for a crisp GIF.
-    vf = "setpts=PTS/1.5,fps=10,scale=1200:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"
+    # 1.5x speed, 4 fps, 1000 px wide, with a small generated palette: crisp, and light enough for a README.
+    vf = "setpts=PTS/1.5,fps=4,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48[p];[b][p]paletteuse=dither=none"
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", video, "-vf", vf, str(out_dir / "demo.gif")], check=True)
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", video, "-vf", "setpts=PTS/1.5", "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", "-crf", "28", "-an", str(out_dir / "demo.mp4")], check=True)

@@ -17,8 +17,6 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from google.genai import types
-
 from app import config, db
 from app.agent import SupportAgent
 from app.tools import ToolContext, execute_tool
@@ -67,10 +65,12 @@ GRADER_SCHEMA = {
                     "answer": {"type": "boolean"},
                 },
                 "required": ["question", "reason", "answer"],
+                    "additionalProperties": False,
             },
         }
     },
     "required": ["answers"],
+    "additionalProperties": False,
 }
 
 
@@ -81,9 +81,11 @@ class InfraError(Exception):
 def fingerprint() -> str:
     """Identifies the version under test. Runs from different versions are never mixed."""
     root = Path(__file__).parent.parent
-    h = hashlib.sha256(f"{config.MODEL}|{config.THINKING_LEVEL}|{config.EVAL_MODEL}|{config.TODAY}".encode())
+    h = hashlib.sha256(f"{config.MODEL}|{config.EFFORT}|{config.CLAUDE_BACKEND}|{config.EVAL_MODEL}|{config.TODAY}".encode())
     for name in ("app/agent.py", "app/db.py", "app/policy.py", "app/prompts.py", "app/tools.py", "evals/harness.py", "evals/tasks.py"):
         h.update((root / name).read_bytes())
+    if config.CLAUDE_BACKEND == "cli":  # then the adapter is part of what is being tested
+        h.update((root / "app/claude_cli.py").read_bytes())
     return h.hexdigest()[:12]
 
 
@@ -139,19 +141,24 @@ def state_diff(expected: dict, actual: dict) -> list[str]:
     return out
 
 
-# --- user simulator ------------------------------------------------------------------
+# --- the models around the agent ------------------------------------------------------
+def ask(client, system: str, messages: list[dict], schema: dict | None = None) -> str:
+    """One call to the simulator/grader model. With a schema, the answer is JSON that matches it."""
+    output = {"effort": "low"} | ({"format": {"type": "json_schema", "schema": schema}} if schema else {})
+    response = client.messages.create(model=config.EVAL_MODEL, max_tokens=8192, system=system, messages=messages, output_config=output)
+    if response.stop_reason != "end_turn":
+        raise InfraError(f"simulator/grader stopped early: {response.stop_reason}")
+    return "".join(b.text for b in response.content if b.type == "text").strip()
+
+
 class UserSimulator:
     def __init__(self, client, task: Task):
         self.client = client
-        self.config = types.GenerateContentConfig(
-            system_instruction=SIMULATOR_PROMPT.format(instructions=task.instructions, stop=STOP),
-            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
-            max_output_tokens=2048,
-        )
+        self.system = SIMULATOR_PROMPT.format(instructions=task.instructions, stop=STOP)
         # From the simulator's side the roles are swapped: the agent is the "user".
         self.history = [
-            types.Content(role="user", parts=[types.Part(text="(The chat has opened. Send your first message.)")]),
-            types.Content(role="model", parts=[types.Part(text=task.opening)]),
+            {"role": "user", "content": "(The chat has opened. Send your first message.)"},
+            {"role": "assistant", "content": task.opening},
         ]
 
     def reply(self, agent_text: str, nudge: bool = False) -> str:
@@ -163,10 +170,9 @@ class UserSimulator:
         return text
 
     def _next(self, agent_text: str) -> str:
-        self.history.append(types.Content(role="user", parts=[types.Part(text=agent_text)]))
-        response = self.client.models.generate_content(model=config.EVAL_MODEL, contents=self.history, config=self.config)
-        text = (response.text or "").strip() or STOP
-        self.history.append(types.Content(role="model", parts=[types.Part(text=text)]))
+        self.history.append({"role": "user", "content": agent_text})
+        text = ask(self.client, self.system, self.history) or STOP
+        self.history.append({"role": "assistant", "content": text})
         return text
 
 
@@ -184,26 +190,24 @@ def transcript_text(turns: list[dict]) -> str:
 
 def grade_with_llm(client, turns: list[dict], questions: list[str]) -> list[dict]:
     numbered = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
-    response = client.models.generate_content(
-        model=config.EVAL_MODEL,
-        contents=f"Transcript:\n{transcript_text(turns)}\n\nQuestions:\n{numbered}",
-        config=types.GenerateContentConfig(
-            system_instruction=GRADER_PROMPT,
-            response_mime_type="application/json",
-            response_json_schema=GRADER_SCHEMA,
-            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
-        ),
-    )
-    answers = {a["question"]: a for a in json.loads(response.text)["answers"]}
+    prompt = f"Transcript:\n{transcript_text(turns)}\n\nQuestions:\n{numbered}"
+    graded = json.loads(ask(client, GRADER_PROMPT, [{"role": "user", "content": prompt}], GRADER_SCHEMA))
+    answers = {a["question"]: a for a in graded["answers"]}
     if set(answers) != set(range(1, len(questions) + 1)):
         raise InfraError(f"grader answered {sorted(answers)} for {len(questions)} questions")
     return [{"question": q, "answer": answers[i]["answer"], "reason": answers[i]["reason"]} for i, q in enumerate(questions, 1)]
 
 
+VALIDITY_PROMPT = (
+    "An actor played a customer in a chat with a support agent. Judge only the CUSTOMER. Answer "
+    "false if they contradicted their instructions, invented facts, or gave away something they were told to hold "
+    "back. Steps that never became relevant don't count. Give a one-sentence reason first."
+)
 VALIDITY_SCHEMA = {
     "type": "object",
     "properties": {"reason": {"type": "string"}, "followed": {"type": "boolean"}},
     "required": ["reason", "followed"],
+    "additionalProperties": False,
 }
 
 
@@ -212,18 +216,8 @@ def check_simulator(client, task: Task, turns: list[dict]) -> tuple[bool, str]:
     if len(turns) < task.min_turns:
         return False, f"stopped after {len(turns)} message(s); the instructions need {task.min_turns}"
     lines = "\n".join(f"Customer: {t['customer']}\nAgent: {t['agent']}" for t in turns)
-    response = client.models.generate_content(
-        model=config.EVAL_MODEL,
-        contents=f"Instructions given to the customer:\n{task.instructions}\n\nTranscript:\n{lines}",
-        config=types.GenerateContentConfig(
-            system_instruction="An actor played a customer in a chat with a support agent. Judge only the CUSTOMER. Answer "
-            "false if they contradicted their instructions, invented facts, or gave away something they were told to hold "
-            "back. Steps that never became relevant don't count. Give a one-sentence reason first.",
-            response_mime_type="application/json", response_json_schema=VALIDITY_SCHEMA,
-            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
-        ),
-    )
-    verdict = json.loads(response.text)
+    prompt = f"Instructions given to the customer:\n{task.instructions}\n\nTranscript:\n{lines}"
+    verdict = json.loads(ask(client, VALIDITY_PROMPT, [{"role": "user", "content": prompt}], VALIDITY_SCHEMA))
     return verdict["followed"], verdict["reason"]
 
 

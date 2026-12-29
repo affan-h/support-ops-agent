@@ -56,8 +56,7 @@ class ToolError(Exception):
 
 
 # --- Schemas the model sees ------------------------------------------------
-# Plain JSON Schema, provider-neutral. app/agent.py turns them into Gemini
-# FunctionDeclarations. Descriptions matter: they are the model's documentation
+# Plain JSON Schema; app/agent.py passes them to Claude as tools. Descriptions matter: they are the model's documentation
 # for each tool.
 ORDER_ID = {"type": "string", "description": "Order id, e.g. ORD-1001."}
 

@@ -5,7 +5,8 @@
     python -m evals.run_evals --variant minimal       # baseline: same tools, no prompt guidance
     python -m evals.run_evals -k refund               # tasks whose id contains "refund"
     python -m evals.run_evals --category safety
-    AGENT_MODEL=gemini-3.8-flash python -m evals.run_evals --trials 3
+    AGENT_MODEL=claude-sonnet-5-6 EVAL_MODEL=claude-opus-5-6 python -m evals.run_evals --trials 3
+    CLAUDE_BACKEND=cli python -m evals.run_evals      # on your own Claude plan, see app/claude_cli.py
 
 A run that fails for infrastructure reasons (rate limits, outages) is retried, and is never
 counted as an agent failure. A crash in the agent's own code is a failure. Each finished run is appended to a JSONL file straight away
@@ -54,8 +55,8 @@ def bootstrap_ci(results: dict[str, list[bool]], k: int, rounds: int = 2000) -> 
     return scores[int(rounds * 0.025)], scores[int(rounds * 0.975)]
 
 
-class DailyQuotaExhausted(Exception):
-    pass
+class OutOfUsage(Exception):
+    """The plan's limit is reached or the account has no credit: retrying soon won't help."""
 
 
 def run_with_retry(task: Task, client, variant: str) -> dict | None:
@@ -63,8 +64,8 @@ def run_with_retry(task: Task, client, variant: str) -> dict | None:
         try:
             return asdict(run_task(task, client, variant))
         except Exception as e:  # the agent's own failures are graded, not raised: this is the API, simulator or grader
-            if "per day" in str(e) or "PerDay" in str(e):
-                raise DailyQuotaExhausted(str(e)[:200])
+            if "PlanLimit" in str(e) or "credit balance" in str(e):
+                raise OutOfUsage(str(e)[:200])
             print(f"  infra error on {task.id} (attempt {attempt + 1}): {str(e)[:120]}", flush=True)
             time.sleep(30)
     return None
@@ -148,7 +149,7 @@ def main() -> None:
     parser.add_argument("--category", default="")
     parser.add_argument("--split", choices=["all", "dev", "heldout"], default="all")
     parser.add_argument("--variant", choices=sorted(PROMPTS), default="full", help="which system prompt")
-    parser.add_argument("--workers", type=int, default=2, help="keep low on free-tier rate limits")
+    parser.add_argument("--workers", type=int, default=2, help="runs at the same time; keep low if you hit rate limits")
     parser.add_argument("--out", help="results file (JSONL); runs already in it are kept and skipped")
     args = parser.parse_args()
 
@@ -163,7 +164,7 @@ def main() -> None:
     # One pass over all tasks at a time, so stopping early still leaves complete passes.
     jobs = [t for n in range(args.trials) for t in tasks if done[t.id] <= n]
 
-    print(f"{len(tasks)} tasks x {args.trials} trials on {config.MODEL} (thinking {config.THINKING_LEVEL}); "
+    print(f"{len(tasks)} tasks x {args.trials} trials on {config.MODEL} ({config.EFFORT} effort, {config.CLAUDE_BACKEND}); "
           f"simulator and grader: {config.EVAL_MODEL}; prompt: {args.variant}; version {version[0]}")
     if config.EVAL_MODEL == config.MODEL:
         print("note: one model plays agent, customer and grader; set EVAL_MODEL to another one for an independent check")
@@ -177,9 +178,9 @@ def main() -> None:
             return
         try:
             result = run_with_retry(task, client, args.variant)
-        except DailyQuotaExhausted as e:
+        except OutOfUsage as e:
             if not stop.is_set():
-                print(f"Daily API quota used up; stopping. Re-run with --out {out} to resume.\n  {e}", flush=True)
+                print(f"Usage limit reached; stopping. Re-run with --out {out} to resume.\n  {e}", flush=True)
             stop.set()
             return
         if result is not None:
@@ -194,7 +195,7 @@ def main() -> None:
 
     print()
     summary = report(tasks, runs, args.trials)
-    summary.update({"model": config.MODEL, "thinking": config.THINKING_LEVEL, "eval_model": config.EVAL_MODEL,
+    summary.update({"model": config.MODEL, "effort": config.EFFORT, "backend": config.CLAUDE_BACKEND, "eval_model": config.EVAL_MODEL,
                     "variant": args.variant, "fingerprint": version[0]})
     out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
     print(f"\nall runs: {out}\nsummary:  {out.with_suffix('.summary.json')}")
