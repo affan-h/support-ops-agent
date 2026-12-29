@@ -146,12 +146,34 @@
   dialog .panel-head .btn { margin-left: auto; }
   #transcript { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 
+  /* public demo */
+  .aibar { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .aibar .btn { margin-left: auto; flex: none; }
+  .aibar .muted { color: var(--muted); }
+  .public main { height: calc(100vh - 104px); }
+  .intro { margin: auto; width: 100%; max-width: 360px; padding: 24px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .intro h2 { margin: 0; font-size: 15px; }
+  .intro p { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+  .intro .btn { height: auto; min-height: 38px; padding: 8px 12px; text-align: left; }
+  .intro .btn.primary { text-align: center; }
+  #next { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+  #next .label { font-size: 12px; color: var(--muted); }
+  #next .btn { height: auto; min-height: 38px; padding: 8px 12px; text-align: left; }
+  #ai-form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  #ai-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  #ai-form input, #ai-form select { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; width: 100%; }
+  #ai-form p { margin: 0; font-size: 13px; color: var(--muted); }
+  #ai-form .problem { color: var(--red); font-size: 13px; }
+  #ai-form .problem:empty { display: none; }
+
   @media (max-width: 1100px) {
+    .public main { height: auto; }
     main { grid-template-columns: 1fr; height: auto; }
     .convo { height: 640px; }
     .two { grid-template-columns: 1fr; }
     .metrics { grid-template-columns: repeat(3, 1fr); }
-    .meta .hide-sm { display: none; }
+    .hide-sm { display: none; }
+    #reset { margin-left: auto; }
   }
 </style>
 </head>
@@ -165,9 +187,17 @@
     <span class="hide-sm">Store date <b id="today">–</b></span>
   </div>
 </header>
+<div class="aibar" id="ai-bar" hidden><span id="ai-status"></span><button class="btn" id="ai-button"></button></div>
 
 <main>
   <section class="panel convo side">
+    <div class="intro" id="intro" hidden>
+      <h2>Try the support agent</h2>
+      <p>Play a recorded conversation, no account needed. The replies are recorded from Claude Haiku 5.5. The tools, store rules, approvals and audit log really run, so watch the staff console as you go.</p>
+      <div id="recordings" style="display:contents"></div>
+      <p style="margin:10px 0 0">Or write your own messages with your own AI. Free options are available.</p>
+      <button class="btn primary" id="intro-connect">Connect your AI</button>
+    </div>
     <form class="signin" id="customer-signin">
       <h2>Customer sign-in</h2>
       <p>Chat with the support agent about your orders.</p>
@@ -185,6 +215,7 @@
       </div>
       <div id="log" aria-live="polite"></div>
       <div id="suggest"></div>
+      <div id="next" hidden></div>
       <form class="composer" id="form">
         <input id="input" autocomplete="off" maxlength="2000" aria-label="Message" placeholder="Write a message…">
         <button class="btn primary" id="send" disabled>Send</button>
@@ -208,7 +239,7 @@
     </form>
     <div class="ops-body" id="ops" hidden>
       <div class="panel">
-        <div class="panel-head"><h2>Operations</h2><span id="ops-problem" role="alert"></span><span class="who-am-i">Updates every 4 seconds</span>
+        <div class="panel-head"><h2>Operations</h2><span id="ops-problem" role="alert"></span><span class="who-am-i hide-sm">Updates every 4 seconds</span>
           <button class="btn" id="reset" hidden>Reset demo data</button><button class="btn" id="staff-out">Sign out</button></div>
         <div class="metrics" id="metrics"></div>
       </div>
@@ -233,6 +264,23 @@
 <dialog id="convo-box" aria-labelledby="convo-title">
   <div class="panel-head"><h2 id="convo-title">Conversation</h2><form method="dialog" style="margin-left:auto"><button class="btn">Close</button></form></div>
   <div id="transcript"></div>
+</dialog>
+
+<dialog id="ai-box" aria-labelledby="ai-title">
+  <div class="panel-head"><h2 id="ai-title">Connect your AI</h2><form method="dialog" style="margin-left:auto"><button class="btn">Close</button></form></div>
+  <form id="ai-form">
+    <label>Provider<select id="ai-provider">
+      <option value="openrouter">OpenRouter: free models, Claude, GPT, Gemini and more</option>
+      <option value="gemini">Google Gemini: API key</option>
+      <option value="claude">Claude: API key</option>
+    </select></label>
+    <label>Model<select id="ai-model"></select></label>
+    <label id="ai-key-row">API key<input id="ai-key" type="password" autocomplete="off" spellcheck="false"></label>
+    <p id="ai-help"></p>
+    <div class="problem" id="ai-problem" role="alert"></div>
+    <button class="btn primary" id="ai-go" style="height:38px"></button>
+    <p>Usage counts on your own account. Your key is kept in the server's memory for this session only. It is never saved, logged or shown again, and it is dropped when you disconnect or after an hour without use. Use a key with a spending limit if you can.</p>
+  </form>
 </dialog>
 
 <script>
@@ -334,9 +382,10 @@ function addPhoto(claim) {
 }
 
 async function openChat() {
+  if (ai && !ai.connected) return showIntro();
   const me = await loadMe();
   $("customer-signin").hidden = true; $("chat").hidden = false;
-  $("log").innerHTML = ""; $("suggest").hidden = true;
+  $("log").innerHTML = ""; $("suggest").hidden = true; $("next").hidden = true; $("form").hidden = false; script = null;
   $("send").disabled = true; conversation = null;
   try {
     conversation = (await api("/api/conversations", {})).conversation_id;
@@ -364,16 +413,121 @@ async function send(text) {
     const r = await api("/api/chat", { conversation_id: conversation, message: text });
     working.remove();
     addMessage("agent", r.reply, r.actions);
+    if (r.problem) problem(r.problem);
     loadMe(); if (!$("ops").hidden) refresh();
   } catch (e) {
     working.remove();
     if (e.status === 401) customerOut();
     else problem(e.status === 404 ? "This conversation has ended. Sign out and in to start a new one." : "Couldn't reach the agent: " + e.message);
   }
-  busy = false; $("send").disabled = false; $("input").focus();
+  busy = false;
+  if (script) return showNext();
+  $("send").disabled = false; $("input").focus();
 }
 
-function customerOut() { conversation = null; $("chat").hidden = true; $("customer-signin").hidden = false; }
+function customerOut() { conversation = null; $("chat").hidden = true; $("customer-signin").hidden = !!(ai && !ai.connected); $("intro").hidden = !(ai && !ai.connected); }
+
+/* ---------- public demo: recordings, or the visitor's own AI ---------- */
+let ai = null, script = null, demo = null;
+const OPENROUTER = "https://openrouter.ai";
+
+function showIntro() { conversation = null; script = null; $("chat").hidden = true; $("customer-signin").hidden = true; $("intro").hidden = false; }
+
+function showAi() {
+  document.body.classList.add("public"); $("ai-bar").hidden = false;
+  $("model").textContent = ai.connected ? ai.model : "recorded";
+  $("ai-status").innerHTML = ai.connected ? `Chatting with <b>${esc(ai.model)}</b> on your own account. <span class="muted">Sample data, private to you.</span>`
+    : `Live demo with sample data. <span class="muted">Your copy is private and is deleted after an hour without use.</span>`;
+  $("ai-button").textContent = ai.connected ? "Disconnect" : "Connect your AI";
+  const buttons = ai.recordings.map((r) => `<button type="button" class="btn" data-play="${esc(r.id)}">${esc(r.title)}</button>`).join("");
+  $("recordings").innerHTML = buttons;
+}
+
+async function play(id) {
+  const r = await api("/api/recordings/" + id, {});
+  await api("/api/login/customer", { email: r.email, password: demo.password });
+  await loadMe();
+  $("intro").hidden = true; $("chat").hidden = false; $("suggest").hidden = true;
+  $("log").innerHTML = ""; $("form").hidden = true;
+  conversation = r.conversation_id; script = [...r.messages];
+  refresh(); showNext();
+}
+
+function showNext() {
+  $("next").hidden = false;
+  $("next").innerHTML = script.length ? `<div class="label">Recorded conversation. Click to send the customer's next message:</div><button type="button" class="btn" data-next>${esc(script[0])}</button>`
+    : `<div class="label">End of the recording. If a request is waiting in the staff console, you can decide it there.</div><button type="button" class="btn" data-more>Play another conversation, or connect your AI</button>`;
+  $("log").scrollTop = $("log").scrollHeight;  // the buttons take some of its height
+}
+
+async function loadModels() {
+  const provider = $("ai-provider").value, option = (id) => `<option>${esc(id)}</option>`;
+  const chosen = ai.default_models[provider];
+  $("ai-problem").textContent = ""; $("ai-key").value = "";
+  $("ai-key-row").hidden = provider === "openrouter"; $("ai-key").required = provider !== "openrouter";
+  $("ai-go").textContent = provider === "openrouter" ? "Sign in with OpenRouter" : "Connect";
+  $("ai-help").innerHTML = { openrouter: "You sign in on OpenRouter's own site and approve access. No key to copy, and models marked “:free” cost nothing.",
+    gemini: `Google gives free keys with a daily limit: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">get one here</a>.`,
+    claude: `Create a key in the <a href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a>. A Claude Pro or Max login can't be used on other websites.` }[provider];
+  $("ai-model").innerHTML = (provider === "claude" ? ai.claude_models : [chosen]).map(option).join("");
+  if (provider !== "openrouter") return;
+  try {  // the live list, because free models come and go
+    const all = (await (await fetch(OPENROUTER + "/api/v1/models?supported_parameters=tools")).json()).data.map((m) => m.id);
+    if ($("ai-provider").value !== provider) return;
+    const free = all.filter((id) => id.endsWith(":free")).sort(), paid = all.filter((id) => /^(anthropic|openai|google)\//.test(id) && !id.includes(":")).sort();
+    $("ai-model").innerHTML = `<optgroup label="Free">${free.map(option).join("")}</optgroup><optgroup label="Paid, on your OpenRouter credit">${paid.map(option).join("")}</optgroup>`;
+    $("ai-model").value = free.includes(chosen) ? chosen : free[0] || paid[0];
+  } catch { /* the default stays selected */ }
+}
+function openAi(message = "") { $("ai-box").showModal(); loadModels(); $("ai-problem").textContent = message; }
+
+const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+async function toOpenRouter() {  // OAuth with PKCE: only this tab can use the code that comes back
+  const verifier = random(), state = random();
+  sessionStorage.setItem("openrouter", JSON.stringify({ verifier, state, model: $("ai-model").value }));
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  location.href = OPENROUTER + "/auth?" + new URLSearchParams({ callback_url: location.origin + "/", code_challenge: challenge, code_challenge_method: "S256",
+    state, key_label: "Resolve demo", expiration: "1-day", limit: "1" });
+}
+async function backFromOpenRouter() {
+  const back = new URLSearchParams(location.search), saved = JSON.parse(sessionStorage.getItem("openrouter") || "null");
+  sessionStorage.removeItem("openrouter");
+  if (!back.has("code")) return;
+  history.replaceState(null, "", "/");
+  if (!saved || saved.state !== back.get("state")) return openAi("That sign-in didn't start in this tab. Please try again.");
+  try { await connectAi({ provider: "openrouter", code: back.get("code"), verifier: saved.verifier, model: saved.model }); }
+  catch (e) { openAi(e.message); }
+}
+async function connectAi(body) {
+  Object.assign(ai, await api("/api/ai/connect", body));
+  $("ai-key").value = ""; showAi(); $("intro").hidden = true;
+  await api("/api/login/customer", { email: $("customer-email").value, password: demo.password });
+}
+
+async function startPublic(info) {
+  demo = info.demo; ai = await api("/api/ai");
+  showAi();
+  $("recordings").onclick = (e) => { const b = e.target.closest("[data-play]"); if (b) play(b.dataset.play).catch((err) => alertBar(err.message)); };
+  $("next").onclick = (e) => {
+    if (e.target.closest("[data-more]")) return showIntro();
+    if (e.target.closest("[data-next]") && !busy) { $("next").hidden = true; send(script.shift()); }
+  };
+  $("intro-connect").onclick = () => openAi();
+  $("ai-button").onclick = async () => { if (!ai.connected) return openAi(); Object.assign(ai, await api("/api/ai/disconnect", {})); showAi(); showIntro(); };
+  $("ai-provider").onchange = loadModels;
+  $("ai-form").onsubmit = async (e) => {
+    e.preventDefault(); $("ai-problem").textContent = ""; $("ai-go").disabled = true;
+    try {
+      if ($("ai-provider").value === "openrouter") await toOpenRouter();
+      else { await connectAi({ provider: $("ai-provider").value, key: $("ai-key").value, model: $("ai-model").value }); $("ai-box").close(); await openChat(); }
+    } catch (err) { $("ai-problem").textContent = err.message; }
+    $("ai-go").disabled = false;
+  };
+  await api("/api/login/staff", { email: demo.staff, password: demo.password });
+  await backFromOpenRouter();
+}
+function alertBar(text) { $("ai-status").textContent = text; }
 
 /* ---------- staff side ---------- */
 async function refresh() {
@@ -487,6 +641,7 @@ function signIn(role, then) {
     $("customer-password").value = $("staff-password").value = info.demo.password;
     $("staff-email").value = info.demo.staff;
   }
+  if (info.public) await startPublic(info);
   openChat().catch(() => {}); refresh();  // still signed in from before?
 })();
 </script>

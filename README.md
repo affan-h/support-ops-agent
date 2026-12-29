@@ -12,6 +12,8 @@ its customers and its payments are made up: a "refund" is a row in a database.
 **Evaluation:** 49 of 52 tasks passed all three runs (pass^3 94%, Claude Haiku 5.5), with no wrong change to an
 order or refund. [Method, failures and caveats](#evaluation).
 
+**[Try it in your browser](#public-demo):** play recorded conversations with no account, or chat freely with your own AI.
+
 ![Resolve demo](docs/demo.gif)
 
 The demo ([MP4](docs/demo.mp4)): a customer wants their money back for a faulty ₹18,999 phone. The agent
@@ -197,6 +199,28 @@ CI runs the tests and the do-nothing baseline. It does not run the live evals, w
 The store has 9 customers and 28 orders, each on a policy rule or one of its edges (see
 `app/db.py`), and runs on a fixed date, 20 Nov 2026, so results are reproducible.
 
+## Public demo
+
+`app/public.py` is a version of the app that anyone can open. `render.yaml` deploys it on Render's free plan
+and needs no secrets.
+
+```bash
+uvicorn app.public:app           # try it locally
+```
+
+- **No account needed:** visitors play conversations recorded from Claude Haiku 5.5. Only the model's steps are
+  recorded. The tools, policy, approval queue and audit log really run, and a test checks that every
+  recorded reply still matches what the tools do.
+- **Bring your own AI:** sign in with OpenRouter (it has free models, and Claude, GPT and Gemini), or paste a
+  Gemini or Claude API key. The agent loop, prompt, tools and policy are the same, but the evaluation score
+  belongs to Claude Haiku only; other models have not been scored.
+- **Visitors are kept apart.** Each one gets a private in-memory store, dropped after an hour without use.
+- **Keys stay in memory.** A visitor's key is never written to disk, logged or sent back to the browser, and it
+  is dropped on disconnect. The server has no key of its own to fall back on.
+
+The free server sleeps after 15 minutes without visitors, so the first visit can take about a minute. It
+holds 60 visitors at once, and a restart ends every session.
+
 ## Known limits
 
 - **Evidence can still fool a person.** A convincing fake photo can pass a supervisor for refunds within
@@ -225,6 +249,9 @@ app/
   auth.py       logins and sessions
   db.py         SQLite schema, transactions, audit log, demo data
   server.py     HTTP API
+  public.py     the public demo: private copies, recordings, visitors' own AI
+  providers.py  Claude, Gemini and OpenRouter clients for visitors' keys
+  recordings.json  the recorded conversations
   static/       web page: customer chat and staff console
 evals/          tasks, simulator and grader, runner, baselines, grader review, saved reports
 tests/          tools and policy, agent loop, server and access, and the evals themselves

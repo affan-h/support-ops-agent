@@ -73,11 +73,12 @@ class SupportAgent:
     """One conversation with one logged-in customer."""
 
     def __init__(self, conn, customer_id: str, client=None, trace: bool = True,
-                 prompt: str = "full"):
+                 prompt: str = "full", model: str | None = None):
         row = conn.execute("SELECT name FROM customers WHERE id = ?", (customer_id,)).fetchone()
         if row is None:
             raise ValueError(f"Unknown customer {customer_id}")
         self.client = client or make_client()
+        self.model = model or config.MODEL
         self.tracer = Tracer(enabled=trace)
         self.ctx = ToolContext(conn=conn, customer_id=customer_id, today=config.TODAY, conversation_id=self.tracer.session_id, turn=0)
         # Stable policy prompt first, per-session facts after it.
@@ -86,11 +87,12 @@ class SupportAgent:
         # only after the exact messages they were written for.
         self.history: list[dict] = []
         self.last_error: str | None = None  # last API error, for callers that need the detail
-        self.tracer.log("session_start", customer_id=customer_id, model=config.MODEL, effort=config.EFFORT, prompt=prompt)
+        self.last_exception: Exception | None = None
+        self.tracer.log("session_start", customer_id=customer_id, model=self.model, effort=config.EFFORT, prompt=prompt)
 
     def _call_model(self) -> Message:
         return self.client.messages.create(
-            model=config.MODEL,
+            model=self.model,
             max_tokens=config.MAX_OUTPUT_TOKENS,
             system=self.system,
             tools=TOOL_PARAMS,
@@ -116,6 +118,7 @@ class SupportAgent:
             reply.failure = "api" if _is_api_failure(e) else "internal"
             if reply.failure == "internal":
                 log.exception("agent turn failed")
+            self.last_exception = e
             self.last_error = f"{type(e).__name__}: {e}"
             self.tracer.log("turn_failed", kind=reply.failure, error=self.last_error[:500])
             self._recover(user_text, reply, turn_start)
@@ -210,7 +213,7 @@ class SupportAgent:
         reply.cached_tokens += cached
         self.tracer.log(
             "model_call",
-            model=config.MODEL,
+            model=self.model,
             stop_reason=response.stop_reason,
             tool_calls=[b.name for b in response.content if b.type == "tool_use"],
             thought_summary=[b.thinking for b in response.content if b.type == "thinking" and b.thinking],

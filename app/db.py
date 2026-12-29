@@ -17,6 +17,7 @@ import json
 import sqlite3
 import threading
 import time
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -212,6 +213,7 @@ class Store(sqlite3.Connection):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.lock = threading.RLock()
+        self.login_failures: dict[tuple[str, str], list[float]] = defaultdict(list)  # see auth.login
 
 
 @contextmanager

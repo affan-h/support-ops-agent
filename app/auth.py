@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import secrets
 import time
-from collections import defaultdict
+from functools import lru_cache
 
 from . import config
 from .db import CUSTOMERS, STAFF, Store, audit, transaction
@@ -18,7 +18,6 @@ from .db import CUSTOMERS, STAFF, Store, audit, transaction
 SCRYPT_N = 2**14  # hashing cost; stored in each hash, so it can be raised later
 MAX_FAILURES = 5  # per account...
 FAILURE_WINDOW_S = 60  # ...in this many seconds
-_failures: dict[tuple[str, str], list[float]] = defaultdict(list)
 
 
 class TooManyAttempts(Exception):
@@ -38,11 +37,17 @@ def _matches(password: str, stored: str) -> bool:
 _DUMMY = hash_password("no such account")  # so an unknown email takes as long as a wrong password
 
 
+@lru_cache
+def _demo_hash(password: str) -> str:
+    """The sample accounts share one published password, so one slow hash serves them all."""
+    return hash_password(password)
+
+
 def seed_demo_logins(conn: Store) -> None:
     if conn.execute("SELECT 1 FROM logins LIMIT 1").fetchone():
         return
-    rows = [("customer", c[0], c[2], hash_password(config.DEMO_PASSWORD)) for c in CUSTOMERS]
-    rows += [("staff", s[0], s[2], hash_password(config.DEMO_PASSWORD)) for s in STAFF]
+    rows = [("customer", c[0], c[2], _demo_hash(config.DEMO_PASSWORD)) for c in CUSTOMERS]
+    rows += [("staff", s[0], s[2], _demo_hash(config.DEMO_PASSWORD)) for s in STAFF]
     with transaction(conn):
         conn.executemany("INSERT OR IGNORE INTO logins VALUES (?, ?, ?, ?)", rows)
 
@@ -54,7 +59,8 @@ def _digest(token: str) -> str:
 def login(conn: Store, role: str, email: str, password: str) -> str | None:
     """Returns a session token, or None if the email or password is wrong."""
     email, now = email.strip().lower(), time.time()
-    recent = _failures[(role, email)] = [t for t in _failures[(role, email)] if now - t < FAILURE_WINDOW_S]
+    failures = conn.login_failures
+    recent = failures[(role, email)] = [t for t in failures[(role, email)] if now - t < FAILURE_WINDOW_S]
     if len(recent) >= MAX_FAILURES:
         raise TooManyAttempts
     with conn.lock:
@@ -73,7 +79,7 @@ def login(conn: Store, role: str, email: str, password: str) -> str | None:
     if not ok:
         recent.append(now)
         return None
-    _failures.pop((role, email), None)
+    failures.pop((role, email), None)
     return token
 
 

@@ -6,11 +6,12 @@ Each side has its own login. Every customer route takes the customer from the se
 and every /api/ops route requires a staff session.
 """
 
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 from . import auth, config, db
 from .agent import SupportAgent
 from .policy import MAX_PHOTO_BYTES
+from .providers import explain
 from .tools import ToolError, decide_approval, record_return, require_return, resolve_ticket, submit_photo
 
 IDLE_S = 3600  # conversations unused for this long are dropped from memory
@@ -49,12 +51,15 @@ class Conversation:
     last_used: float = field(default_factory=time.time)
 
 
-def create_app(db_path: str | None = None, client=None) -> FastAPI:
+def create_app(db_path: str | None = None, client=None, make_agent: Callable[..., SupportAgent] | None = None, public: bool = False) -> FastAPI:
+    """`make_agent(conn, customer_id)` lets the public demo decide which model a conversation uses."""
     app = FastAPI(title="Resolve")
+    make_agent = make_agent or (lambda conn, cid: SupportAgent(conn, cid, client=client))
     conn = app.state.conn = db.connect(db_path or config.DB_PATH)
     # Chat history lives in this process, so run one worker. The money rules don't depend on
     # that: they hold in the database, across processes.
     conversations: dict[str, Conversation] = {}
+    app.state.conversations = conversations
     if config.DEMO_MODE:
         auth.seed_demo_logins(conn)
 
@@ -67,6 +72,7 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
         response = await call_next(request)
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     def customer(customer_session: Annotated[str | None, Cookie()] = None) -> str:
@@ -91,7 +97,7 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
     def info():
         demo = {"customers": [{"name": c[1], "email": c[2]} for c in db.CUSTOMERS], "staff": db.STAFF[0][2],
                 "password": config.DEMO_PASSWORD} if config.DEMO_MODE else None
-        return {"store": config.STORE_NAME, "today": config.TODAY.isoformat(), "model": config.MODEL, "demo": demo}
+        return {"store": config.STORE_NAME, "today": config.TODAY.isoformat(), "model": config.MODEL, "demo": demo, "public": public}
 
     # --- signing in ---------------------------------------------------------
     @app.post("/api/login/{role}")
@@ -122,7 +128,7 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
     @app.post("/api/conversations")
     def start(cid: CustomerId):
         try:
-            agent = SupportAgent(conn, cid, client=client)
+            agent = make_agent(conn, cid)
         except ValueError as e:  # Claude isn't set up
             raise HTTPException(503, f"The agent isn't configured: {e}")
         now = time.time()
@@ -141,7 +147,8 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
         with convo.lock:
             convo.last_used = time.time()
             reply = convo.agent.chat(body.message)
-        return {"reply": reply.text, "actions": reply.actions}
+        problem = explain(convo.agent.last_exception) if reply.failure == "api" else None
+        return {"reply": reply.text, "actions": reply.actions, "problem": problem}
 
     @app.post("/api/claims/{claim_id}/photos")
     async def add_photo(claim_id: int, request: Request, cid: CustomerId):
@@ -155,6 +162,8 @@ def create_app(db_path: str | None = None, client=None) -> FastAPI:
             return await run_in_threadpool(submit_photo, conn, claim_id, cid, bytes(data))
         except ToolError as e:
             raise HTTPException(409, str(e))
+        except sqlite3.OperationalError:  # the public demo caps the size of each store
+            raise HTTPException(413, "There is no room for this photo. Try a smaller one.")
 
     # --- staff --------------------------------------------------------------
     @app.get("/api/ops/state")

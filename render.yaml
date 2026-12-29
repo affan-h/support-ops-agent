@@ -1,0 +1,14 @@
+# Deploys the public demo (app/public.py) on Render's free plan. It needs no secrets: visitors bring their own AI.
+services:
+  - type: web
+    name: resolve-support-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.public:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: COOKIE_SECURE
+        value: "1"

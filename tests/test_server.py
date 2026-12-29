@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, config
+from app import config
 from app.server import create_app
 
 from .test_agent_loop import FakeClient, call, response, text
@@ -18,7 +18,6 @@ def model():
 
 @pytest.fixture
 def app(model):
-    auth._failures.clear()
     return create_app(":memory:", client=model)
 
 
